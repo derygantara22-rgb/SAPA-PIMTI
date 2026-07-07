@@ -1,6 +1,6 @@
 {
-  "name": "Seleksi JPT Basarnas",
-  "description": "Sistem Seleksi Terbuka Pejabat Pimpinan Tinggi (JPT) di lingkungan Badan Nasional Pencarian dan Pertolongan (Basarnas)",
+  "name": "SAPA PIMTI BASARNAS",
+  "description": "Sistem Aplikasi Asesment Pimpinan Tinggi (SAPA PIMTI) BASARNAS - Optimalisasi Penempatan JPT Berbasis Kompetensi",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

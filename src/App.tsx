@@ -22,8 +22,22 @@ import {
   Eye,
   Lock,
   ChevronDown,
-  Timer
+  Timer,
+  BarChart2,
+  TrendingUp,
+  ListOrdered
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  Cell
+} from "recharts";
 import {
   User,
   Theme,
@@ -35,6 +49,7 @@ import {
   PRESENTATION_SCORE_ASPECTS,
   INTERVIEW_SCORE_ASPECTS
 } from "./types";
+import { LogoBasarnas } from "./components/LogoBasarnas";
 
 export default function App() {
   // Authentication & session state
@@ -165,17 +180,19 @@ export default function App() {
   // Fetch admin-related data
   const fetchAdminData = async () => {
     try {
-      const [uRes, tRes, mRes, sRes] = await Promise.all([
+      const [uRes, tRes, mRes, sRes, evalRes] = await Promise.all([
         fetch("/api/users"),
         fetch("/api/policy-brief/themes"),
         fetch("/api/monitoring/status"),
-        fetch("/api/monitoring/uploads")
+        fetch("/api/monitoring/uploads"),
+        fetch("/api/pimpinan/evaluations")
       ]);
 
       if (uRes.ok) setUsers(await uRes.json());
       if (tRes.ok) setThemes(await tRes.json());
       if (mRes.ok) setMonitoringList(await mRes.json());
       if (sRes.ok) setAllSubmissions(await sRes.json());
+      if (evalRes.ok) setPimpinanData(await evalRes.json());
     } catch (e) {
       showToast("Gagal memuat data dari server.", "error");
     }
@@ -208,13 +225,15 @@ export default function App() {
   // Fetch evaluator (Pimpinan) specific data
   const fetchPimpinanData = async () => {
     try {
-      const [evalRes, subRes] = await Promise.all([
+      const [evalRes, subRes, mRes] = await Promise.all([
         fetch("/api/pimpinan/evaluations"),
-        fetch("/api/monitoring/uploads")
+        fetch("/api/monitoring/uploads"),
+        fetch("/api/monitoring/status")
       ]);
 
       if (evalRes.ok) setPimpinanData(await evalRes.json());
       if (subRes.ok) setAllSubmissions(await subRes.json());
+      if (mRes.ok) setMonitoringList(await mRes.json());
     } catch (e) {
       showToast("Gagal memuat data penilaian dan unggahan peserta.", "error");
     }
@@ -223,12 +242,50 @@ export default function App() {
   // Set default active tab based on role
   const routeDefaultMenu = (role: "admin" | "peserta" | "pimpinan") => {
     if (role === "admin") {
-      setActiveMenu("manajemen_user");
+      setActiveMenu("dashboard");
     } else if (role === "peserta") {
       setActiveMenu("policy_brief");
     } else if (role === "pimpinan") {
-      setActiveMenu("monitoring_unggahan");
+      setActiveMenu("dashboard");
     }
+  };
+
+  const getCandidateStageScoreNumeric = (candidateNip: string, stage: "policy_brief" | "paparan" | "wawancara"): number => {
+    const scoreStr = getCandidateAverage(candidateNip, stage);
+    return scoreStr === "-" ? 0 : parseFloat(scoreStr);
+  };
+
+  const getCandidateTotalScore = (candidateNip: string): number => {
+    const pb = getCandidateStageScoreNumeric(candidateNip, "policy_brief");
+    const pr = getCandidateStageScoreNumeric(candidateNip, "paparan");
+    const wa = getCandidateStageScoreNumeric(candidateNip, "wawancara");
+    
+    let count = 0;
+    if (pb > 0) count++;
+    if (pr > 0) count++;
+    if (wa > 0) count++;
+    
+    if (count === 0) return 0;
+    return parseFloat(((pb + pr + wa) / 3).toFixed(1));
+  };
+
+  const getRankedCandidates = () => {
+    const list = [...pimpinanData.candidates];
+    return list
+      .map(c => {
+        const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+        const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+        const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+        const total = parseFloat(((pb + pr + wa) / 3).toFixed(1));
+        return {
+          ...c,
+          pb,
+          pr,
+          wa,
+          total
+        };
+      })
+      .sort((a, b) => b.total - a.total);
   };
 
   // Handle Toast helper
@@ -762,40 +819,38 @@ export default function App() {
       )}
 
       {/* Header Bar */}
-      <header className="bg-slate-900 text-white shadow-md border-b border-slate-800">
+      <header className="bg-brand-navy text-white shadow-sm border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-10 h-10 rounded-full bg-amber-500 flex items-center justify-center shadow-md">
-              <span className="font-display font-black text-slate-950 text-xl tracking-tight">BAS</span>
-            </div>
+            <LogoBasarnas className="w-10 h-10" />
             <div>
-              <h1 className="text-lg font-bold font-display tracking-tight flex items-center gap-2">
-                Sistem Seleksi Terbuka JPT <span className="text-amber-400 font-normal text-sm">| BASARNAS</span>
+              <h1 className="text-sm font-bold font-display tracking-tight flex items-center gap-2">
+                SAPA PIMTI <span className="text-brand-orange font-bold text-xs uppercase tracking-wider">| BASARNAS</span>
               </h1>
-              <p className="text-xs text-slate-400">Badan Nasional Pencarian dan Pertolongan</p>
+              <p className="text-[10px] text-slate-400 uppercase tracking-widest">Sistem Aplikasi Asesment Pimpinan Tinggi</p>
             </div>
           </div>
 
           {currentUser && (
             <div className="flex items-center gap-4 self-stretch md:self-auto justify-between border-t border-slate-800 md:border-0 pt-3 md:pt-0">
               <div className="text-left md:text-right">
-                <p className="text-xs font-medium text-slate-300">{currentUser.nama}</p>
+                <p className="text-xs font-semibold text-white">{currentUser.nama}</p>
                 <div className="flex items-center gap-1 md:justify-end mt-0.5">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                  <span className={`px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider ${
                     currentUser.role === "admin"
-                      ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                      ? "bg-brand-orange/20 text-brand-orange border border-brand-orange/30"
                       : currentUser.role === "pimpinan"
                       ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
                       : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                   }`}>
                     {currentUser.role}
                   </span>
-                  <span className="text-[10px] text-slate-500">NIP: {currentUser.nip}</span>
+                  <span className="text-[10px] text-slate-400">NIP: {currentUser.nip}</span>
                 </div>
               </div>
               <button
                 onClick={handleLogout}
-                className="p-2.5 bg-slate-800 hover:bg-slate-700 hover:text-rose-400 transition-all rounded-xl border border-slate-700/50 flex items-center justify-center"
+                className="p-2 bg-slate-800 hover:bg-slate-700 hover:text-rose-400 transition-all rounded-sm border border-slate-700/50 flex items-center justify-center"
                 title="Keluar dari sistem"
               >
                 <LogOut className="w-4 h-4" />
@@ -809,17 +864,13 @@ export default function App() {
       {!currentUser ? (
         /* Login Screen */
         <main className="flex-1 max-w-md w-full mx-auto p-4 flex flex-col justify-center items-center my-10">
-          <div className="bg-white p-8 rounded-2xl shadow-xl border border-slate-100 w-full animate-in fade-in slide-in-from-bottom-6 duration-300">
+          <div className="bg-white p-8 rounded-sm shadow-md border border-slate-200 w-full animate-in fade-in slide-in-from-bottom-6 duration-300">
             <div className="text-center mb-6">
-              <div className="w-16 h-16 rounded-3xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto mb-4 shadow-lg border border-slate-800">
-                <Shield className="w-8 h-8" />
-              </div>
-              <h2 className="text-xl font-bold font-display text-slate-900 tracking-tight">Seleksi JPT Basarnas</h2>
-              <p className="text-sm text-slate-500 mt-1">Portal Ujian Penulisan, Paparan & Wawancara</p>
+              <LogoBasarnas className="w-36 h-36 mx-auto mb-2" showText={true} />
             </div>
 
             {authError && (
-              <div className="p-3 bg-rose-50 border border-rose-100 text-rose-700 text-xs rounded-xl flex items-center gap-2 mb-4 animate-shake">
+              <div className="p-3 bg-rose-50 border border-rose-100 text-rose-700 text-xs rounded-sm flex items-center gap-2 mb-4 animate-shake">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{authError}</span>
               </div>
@@ -832,7 +883,7 @@ export default function App() {
                   type="text"
                   required
                   placeholder="Masukkan NIP Anda"
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all placeholder:text-slate-300"
+                  className="w-full px-4 py-2.5 rounded-sm border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand-orange/20 focus:border-brand-navy transition-all placeholder:text-slate-300"
                   value={loginNip}
                   onChange={(e) => setLoginNip(e.target.value)}
                 />
@@ -844,7 +895,7 @@ export default function App() {
                   type="password"
                   required
                   placeholder="Masukkan Password"
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all placeholder:text-slate-300"
+                  className="w-full px-4 py-2.5 rounded-sm border border-slate-200 text-sm focus:outline-hidden focus:ring-2 focus:ring-brand-orange/20 focus:border-brand-navy transition-all placeholder:text-slate-300"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                 />
@@ -853,7 +904,7 @@ export default function App() {
               <button
                 type="submit"
                 disabled={isLoadingAuth}
-                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-semibold shadow-md transition-all flex items-center justify-center gap-2"
+                className="w-full py-3 bg-brand-navy hover:bg-slate-800 text-white rounded-sm text-sm font-semibold shadow-xs transition-all flex items-center justify-center gap-2"
               >
                 {isLoadingAuth ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -874,22 +925,22 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleDemoLogin("12345", "password123")}
-                className="p-2 border border-amber-500/20 bg-amber-500/5 hover:bg-amber-500/10 rounded-xl text-left text-xs transition-all flex justify-between items-center group"
+                className="p-2.5 border border-brand-orange/20 bg-brand-orange/5 hover:bg-brand-orange/10 rounded-sm text-left text-xs transition-all flex justify-between items-center group"
               >
                 <div>
-                  <span className="font-bold text-amber-800 block">Masuk sebagai ADMIN</span>
+                  <span className="font-bold text-slate-800 block">Masuk sebagai ADMIN</span>
                   <span className="text-[10px] text-slate-500">NIP: 12345 | Pass: password123</span>
                 </div>
-                <ChevronRight className="w-4 h-4 text-amber-600 transition-transform group-hover:translate-x-1" />
+                <ChevronRight className="w-4 h-4 text-brand-orange transition-transform group-hover:translate-x-1" />
               </button>
 
               <button
                 type="button"
                 onClick={() => handleDemoLogin("19910101", "peserta123")}
-                className="p-2 border border-emerald-500/20 bg-emerald-500/5 hover:bg-emerald-500/10 rounded-xl text-left text-xs transition-all flex justify-between items-center group"
+                className="p-2.5 border border-emerald-500/20 bg-emerald-500/5 hover:bg-emerald-500/10 rounded-sm text-left text-xs transition-all flex justify-between items-center group"
               >
                 <div>
-                  <span className="font-bold text-emerald-800 block">Masuk sebagai PESERTA 1</span>
+                  <span className="font-bold text-slate-800 block">Masuk sebagai PESERTA 1</span>
                   <span className="text-[10px] text-slate-500">NIP: 19910101 | Pass: peserta123</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-emerald-600 transition-transform group-hover:translate-x-1" />
@@ -898,10 +949,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleDemoLogin("pimpinan1", "pimpinan123")}
-                className="p-2 border border-sky-500/20 bg-sky-500/5 hover:bg-sky-500/10 rounded-xl text-left text-xs transition-all flex justify-between items-center group"
+                className="p-2.5 border border-sky-500/20 bg-sky-500/5 hover:bg-sky-500/10 rounded-sm text-left text-xs transition-all flex justify-between items-center group"
               >
                 <div>
-                  <span className="font-bold text-sky-800 block">Masuk sebagai PIMPINAN (Penilai)</span>
+                  <span className="font-bold text-slate-800 block">Masuk sebagai PIMPINAN (Penilai)</span>
                   <span className="text-[10px] text-slate-500">NIP: pimpinan1 | Pass: pimpinan123</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-sky-600 transition-transform group-hover:translate-x-1" />
@@ -918,19 +969,30 @@ export default function App() {
           
           {/* Side navigation */}
           <aside className="w-full lg:w-64 flex-shrink-0">
-            <div className="bg-white rounded-2xl shadow-xs border border-slate-100 p-4 sticky top-6">
-              <p className="text-[10px] font-bold tracking-widest uppercase text-slate-400 px-3 mb-3">Menu Navigasi</p>
+            <div className="bg-brand-navy text-slate-300 rounded-sm border border-slate-800 p-4 sticky top-6 shadow-sm">
+              <p className="text-[10px] font-bold tracking-widest uppercase text-slate-500 px-3 mb-3">Menu Navigasi</p>
               
               <nav className="space-y-1">
                 {/* Admin Role Side Menu */}
                 {currentUser.role === "admin" && (
                   <>
                     <button
+                      onClick={() => setActiveMenu("dashboard")}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
+                        activeMenu === "dashboard"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <BarChart2 className="w-4 h-4" /> Dashboard & Ranking
+                    </button>
+
+                    <button
                       onClick={() => setActiveMenu("manajemen_user")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "manajemen_user"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <Users className="w-4 h-4" /> Manajemen Pengguna
@@ -938,10 +1000,10 @@ export default function App() {
 
                     <button
                       onClick={() => setActiveMenu("manajemen_tema")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "manajemen_tema"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <BookOpen className="w-4 h-4" /> Tema Policy Brief
@@ -949,10 +1011,10 @@ export default function App() {
 
                     <button
                       onClick={() => setActiveMenu("monitoring_timer")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "monitoring_timer"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <Clock className="w-4 h-4" /> Monitoring Menulis
@@ -960,10 +1022,10 @@ export default function App() {
 
                     <button
                       onClick={() => setActiveMenu("monitoring_unggahan")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "monitoring_unggahan"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <Upload className="w-4 h-4" /> Monitoring Unggahan
@@ -976,10 +1038,10 @@ export default function App() {
                   <>
                     <button
                       onClick={() => setActiveMenu("policy_brief")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "policy_brief"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <FileSignature className="w-4 h-4" /> Penulisan Policy Brief
@@ -987,10 +1049,10 @@ export default function App() {
 
                     <button
                       onClick={() => setActiveMenu("unggahan_paparan")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "unggahan_paparan"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <FileCheck className="w-4 h-4" /> Menu Paparan (Presentasi)
@@ -1002,11 +1064,22 @@ export default function App() {
                 {currentUser.role === "pimpinan" && (
                   <>
                     <button
+                      onClick={() => setActiveMenu("dashboard")}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
+                        activeMenu === "dashboard"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <BarChart2 className="w-4 h-4" /> Dashboard & Ranking
+                    </button>
+
+                    <button
                       onClick={() => setActiveMenu("monitoring_unggahan")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "monitoring_unggahan"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <Eye className="w-4 h-4" /> Monitoring Unggahan
@@ -1014,10 +1087,10 @@ export default function App() {
 
                     <button
                       onClick={() => setActiveMenu("penilaian")}
-                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
                         activeMenu === "penilaian"
-                          ? "bg-slate-900 text-white shadow-md"
-                          : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
                       <Award className="w-4 h-4" /> Menu Penilaian JPT
@@ -1026,10 +1099,10 @@ export default function App() {
                 )}
               </nav>
 
-              <div className="mt-8 pt-4 border-t border-slate-100 text-center">
-                <p className="text-[10px] text-slate-400">Server Time Synchronized</p>
-                <div className="flex items-center justify-center gap-1.5 mt-1 text-xs text-slate-600 font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse-slow"></span>
+              <div className="mt-8 pt-4 border-t border-slate-800 text-center">
+                <p className="text-[10px] text-slate-500">Server Time Synchronized</p>
+                <div className="flex items-center justify-center gap-1.5 mt-1 text-xs text-slate-400 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-orange animate-pulse-slow"></span>
                   <span>100% Online</span>
                 </div>
               </div>
@@ -1037,8 +1110,316 @@ export default function App() {
           </aside>
 
           {/* Main Workspace Area */}
-          <main className="flex-1 bg-white rounded-2xl shadow-xs border border-slate-100 p-6 overflow-hidden">
+          <main className="flex-1 bg-white rounded-sm shadow-xs border border-slate-200 p-6 overflow-hidden">
             
+            {/* JOINT VIEW: DASHBOARD & RANKING (ADMIN & PIMPINAN) */}
+            {((currentUser.role === "admin" || currentUser.role === "pimpinan") && activeMenu === "dashboard") && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold font-display text-slate-900 flex items-center gap-2">
+                    <BarChart2 className="w-5 h-5 text-brand-orange" />
+                    Dashboard & Ranking Hasil Penilaian JPT
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Pantau peringkat akumulasi, statistik penilaian, dan perbandingan skor antar kandidat JPT secara real-time.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-sm flex items-center gap-4">
+                    <div className="p-3 bg-slate-200 text-slate-800 rounded-sm">
+                      <Users className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Kandidat</p>
+                      <p className="text-xl font-bold text-slate-900">{pimpinanData.candidates.length}</p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-sm flex items-center gap-4">
+                    <div className="p-3 bg-blue-100 text-blue-800 rounded-sm">
+                      <CheckCircle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Mulai Dinilai</p>
+                      <p className="text-xl font-bold text-slate-900">
+                        {pimpinanData.candidates.filter(c => {
+                          const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+                          const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+                          const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+                          return pb > 0 || pr > 0 || wa > 0;
+                        }).length}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-sm flex items-center gap-4">
+                    <div className="p-3 bg-emerald-100 text-emerald-800 rounded-sm">
+                      <Award className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Rerata Nilai Seleksi</p>
+                      <p className="text-xl font-bold text-emerald-700">
+                        {(() => {
+                          const evaluatedScoresList = pimpinanData.candidates
+                            .map(c => {
+                              const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+                              const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+                              const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+                              let stagesCount = 0;
+                              let sum = 0;
+                              if (pb > 0) { sum += pb; stagesCount++; }
+                              if (pr > 0) { sum += pr; stagesCount++; }
+                              if (wa > 0) { sum += wa; stagesCount++; }
+                              return stagesCount > 0 ? sum / stagesCount : 0;
+                            })
+                            .filter(score => score > 0);
+                          return evaluatedScoresList.length > 0
+                            ? (evaluatedScoresList.reduce((sum, s) => sum + s, 0) / evaluatedScoresList.length).toFixed(1)
+                            : "0.0";
+                        })()} <span className="text-[10px] text-slate-400 font-normal">/ 100</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-sm flex items-center gap-4">
+                    <div className="p-3 bg-amber-100 text-amber-800 rounded-sm">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Penilaian Lengkap</p>
+                      <p className="text-xl font-bold text-amber-700">
+                        {pimpinanData.candidates.filter(c => {
+                          const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+                          const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+                          const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+                          return pb > 0 && pr > 0 && wa > 0;
+                        }).length}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  {/* Left Column: Recharts Chart */}
+                  <div className="lg:col-span-2 bg-slate-50 p-5 rounded-sm border border-slate-200 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Grafik Perbandingan Kompetensi</h3>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Analisis hasil penilaian kandidat JPT di setiap tahap seleksi.</p>
+                      </div>
+                      <div className="flex gap-2 text-[9px] font-semibold text-slate-500">
+                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-blue-500 rounded-xs"></span> PB</span>
+                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-cyan-500 rounded-xs"></span> Paparan</span>
+                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-amber-500 rounded-xs"></span> Wawancara</span>
+                        <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 bg-emerald-600 rounded-xs"></span> Rata-rata</span>
+                      </div>
+                    </div>
+
+                    <div className="h-64 w-full bg-white p-3 rounded-sm border border-slate-100">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={pimpinanData.candidates.map(c => {
+                            const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+                            const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+                            const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+                            const total = parseFloat(((pb + pr + wa) / 3).toFixed(1));
+                            return {
+                              name: c.nama.split(" ")[0],
+                              fullName: c.nama,
+                              "Policy Brief": pb || null,
+                              "Paparan": pr || null,
+                              "Wawancara": wa || null,
+                              "Rata-rata": total || null
+                            };
+                          })}
+                          margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                          <XAxis dataKey="name" tick={{ fontSize: 9 }} stroke="#64748b" />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 9 }} stroke="#64748b" />
+                          <Tooltip
+                            contentStyle={{ fontSize: "11px", borderRadius: "4px" }}
+                            formatter={(value: any, name: string) => [`${value} Poin`, name]}
+                          />
+                          <Bar dataKey="Policy Brief" fill="#3b82f6" radius={[2, 2, 0, 0]} />
+                          <Bar dataKey="Paparan" fill="#06b6d4" radius={[2, 2, 0, 0]} />
+                          <Bar dataKey="Wawancara" fill="#f59e0b" radius={[2, 2, 0, 0]} />
+                          <Bar dataKey="Rata-rata" fill="#059669" radius={[2, 2, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Stage Summary & Insights */}
+                  <div className="bg-slate-50 p-5 rounded-sm border border-slate-200 flex flex-col justify-between">
+                    <div className="space-y-4">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Rerata Nilai Per Tahap</h3>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Analisis kekuatan rata-rata dari seluruh calon JPT.</p>
+                      </div>
+
+                      <div className="space-y-3.5">
+                        {[
+                          { id: "policy_brief", label: "Naskah Policy Brief", bg: "bg-blue-600" },
+                          { id: "paparan", label: "Paparan Presentasi", bg: "bg-cyan-500" },
+                          { id: "wawancara", label: "Wawancara Kompetensi", bg: "bg-amber-500" }
+                        ].map(st => {
+                          const scores = pimpinanData.evaluations
+                            .filter(e => e.stage === st.id)
+                            .map(e => {
+                              const values = Object.values(e.scores) as number[];
+                              return values.reduce((s, v) => s + v, 0) / (values.length || 1);
+                            });
+                          const avg = scores.length > 0
+                            ? scores.reduce((sum, s) => sum + s, 0) / scores.length
+                            : 0;
+
+                          return (
+                            <div key={st.id} className="space-y-1">
+                              <div className="flex justify-between items-center text-xs">
+                                <span className="font-semibold text-slate-700">{st.label}</span>
+                                <span className="font-mono font-bold text-slate-900">{avg > 0 ? avg.toFixed(1) : "-"} Poin</span>
+                              </div>
+                              <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+                                <div className={`h-full ${st.bg}`} style={{ width: `${avg}%` }} />
+                              </div>
+                              <p className="text-[9px] text-slate-400">Telah dinilai untuk {scores.length} kandidat</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 p-3 bg-white border border-slate-150 rounded-sm space-y-1">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 uppercase tracking-wide">
+                        <TrendingUp className="w-3.5 h-3.5 text-emerald-600" /> Insight Evaluasi
+                      </div>
+                      <p className="text-[10px] text-slate-500 leading-relaxed">
+                        Nilai rata-rata seleksi saat ini adalah <strong className="text-slate-700">
+                          {(() => {
+                            const evaluatedScoresList = pimpinanData.candidates
+                              .map(c => {
+                                const pb = getCandidateStageScoreNumeric(c.nip, "policy_brief");
+                                const pr = getCandidateStageScoreNumeric(c.nip, "paparan");
+                                const wa = getCandidateStageScoreNumeric(c.nip, "wawancara");
+                                let stagesCount = 0;
+                                let sum = 0;
+                                if (pb > 0) { sum += pb; stagesCount++; }
+                                if (pr > 0) { sum += pr; stagesCount++; }
+                                if (wa > 0) { sum += wa; stagesCount++; }
+                                return stagesCount > 0 ? sum / stagesCount : 0;
+                              })
+                              .filter(score => score > 0);
+                            return evaluatedScoresList.length > 0
+                              ? (evaluatedScoresList.reduce((sum, s) => sum + s, 0) / evaluatedScoresList.length).toFixed(1)
+                              : "0.0";
+                          })()} poin
+                        </strong>. Rekomendasi keputusan kelayakan didasarkan pada perolehan kumulatif seluruh tahapan pengujian.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs">
+                  <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <ListOrdered className="w-4 h-4 text-slate-500" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Tabel Peringkat Kumulatif Calon JPT</h3>
+                    </div>
+                    <span className="text-[10px] text-slate-500 italic">Diurutkan berdasarkan Rata-rata Skor Tertinggi</span>
+                  </div>
+
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center w-16">Peringkat</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Kandidat Peserta</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Policy Brief</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Paparan</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Wawancara</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Nilai Rata-rata</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {getRankedCandidates().map((c, index) => {
+                        const rank = index + 1;
+                        let statusLabel = "Belum Dinilai";
+                        let statusColor = "bg-slate-100 text-slate-600 border-slate-200";
+                        
+                        let stagesCompleted = 0;
+                        if (c.pb > 0) stagesCompleted++;
+                        if (c.pr > 0) stagesCompleted++;
+                        if (c.wa > 0) stagesCompleted++;
+                        
+                        if (stagesCompleted === 3) {
+                          statusLabel = "Lengkap";
+                          statusColor = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                        } else if (stagesCompleted > 0) {
+                          statusLabel = `Sebagian (${stagesCompleted}/3)`;
+                          statusColor = "bg-blue-50 text-blue-700 border-blue-200";
+                        }
+
+                        return (
+                          <tr key={c.nip} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="p-3 text-center">
+                              {rank === 1 ? (
+                                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 border border-amber-300 text-amber-800 font-bold text-xs" title="Juara 1">
+                                  1
+                                </span>
+                              ) : rank === 2 ? (
+                                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs" title="Juara 2">
+                                  2
+                                </span>
+                              ) : rank === 3 ? (
+                                <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-orange-50 border border-orange-200 text-orange-800 font-bold text-xs" title="Juara 3">
+                                  3
+                                </span>
+                              ) : (
+                                <span className="text-slate-500 font-medium">{rank}</span>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              <p className="font-bold text-slate-900">{c.nama}</p>
+                              <p className="text-[10px] text-slate-400">NIP. {c.nip}</p>
+                            </td>
+                            <td className="p-3 text-center font-mono font-semibold text-slate-700">
+                              {c.pb > 0 ? c.pb.toFixed(1) : <span className="text-slate-300">-</span>}
+                            </td>
+                            <td className="p-3 text-center font-mono font-semibold text-slate-700">
+                              {c.pr > 0 ? c.pr.toFixed(1) : <span className="text-slate-300">-</span>}
+                            </td>
+                            <td className="p-3 text-center font-mono font-semibold text-slate-700">
+                              {c.wa > 0 ? c.wa.toFixed(1) : <span className="text-slate-300">-</span>}
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className={`px-2 py-1 rounded-sm font-mono font-bold text-xs ${
+                                c.total >= 80 
+                                  ? "bg-emerald-100 text-emerald-800 border border-emerald-200" 
+                                  : c.total >= 70 
+                                  ? "bg-blue-100 text-blue-800 border border-blue-200"
+                                  : c.total > 0
+                                  ? "bg-orange-100 text-orange-800 border border-orange-200"
+                                  : "bg-slate-100 text-slate-400"
+                              }`}>
+                                {c.total > 0 ? c.total.toFixed(1) : "-"}
+                              </span>
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className={`px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider border ${statusColor}`}>
+                                {statusLabel}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
             {/* ADMIN VIEW: USER MANAGEMENT */}
             {currentUser.role === "admin" && activeMenu === "manajemen_user" && (
               <div className="space-y-6">
@@ -1049,7 +1430,7 @@ export default function App() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Create / Edit Form */}
-                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-4">
+                  <div className="bg-slate-50 p-5 rounded-sm border border-slate-200 space-y-4">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       {editingNip ? "Edit Pengguna" : "Tambah Pengguna Baru"}
                     </h3>
@@ -1061,7 +1442,7 @@ export default function App() {
                           type="text"
                           required
                           disabled={!!editingNip}
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white disabled:bg-slate-100"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white disabled:bg-slate-100"
                           value={userFormNip}
                           onChange={(e) => setUserFormNip(e.target.value)}
                         />
@@ -1072,7 +1453,7 @@ export default function App() {
                         <input
                           type="text"
                           required
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={userFormNama}
                           onChange={(e) => setUserFormNama(e.target.value)}
                         />
@@ -1084,7 +1465,7 @@ export default function App() {
                           type="password"
                           required={!editingNip}
                           placeholder={editingNip ? "Kosongkan jika tidak diubah" : "Password login"}
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={userFormPassword}
                           onChange={(e) => setUserFormPassword(e.target.value)}
                         />
@@ -1093,7 +1474,7 @@ export default function App() {
                       <div>
                         <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide">Peran (Role)</label>
                         <select
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={userFormRole}
                           onChange={(e) => setUserFormRole(e.target.value as any)}
                         >
@@ -1106,7 +1487,7 @@ export default function App() {
                       <div className="pt-2 flex gap-2">
                         <button
                           type="submit"
-                          className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                          className="flex-1 py-2 bg-brand-navy hover:bg-slate-800 text-white rounded-sm text-xs font-semibold shadow-xs transition-colors"
                         >
                           {editingNip ? "Simpan Perubahan" : "Simpan Pengguna"}
                         </button>
@@ -1114,7 +1495,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={clearUserForm}
-                            className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
+                            className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-sm text-xs font-semibold transition-colors"
                           >
                             Batal
                           </button>
@@ -1125,7 +1506,7 @@ export default function App() {
 
                   {/* Users Table */}
                   <div className="lg:col-span-2 space-y-4">
-                    <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                    <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-sm px-3 py-2">
                       <Search className="w-4 h-4 text-slate-400" />
                       <input
                         type="text"
@@ -1139,10 +1520,10 @@ export default function App() {
                       />
                     </div>
 
-                    <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white">
+                    <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-100">
+                          <tr className="bg-slate-50 border-b border-slate-200">
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Pegawai</th>
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Peran</th>
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-right">Aksi</th>
@@ -1238,7 +1619,7 @@ export default function App() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Setup Theme Form */}
-                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 space-y-4">
+                  <div className="bg-slate-50 p-5 rounded-sm border border-slate-200 space-y-4">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       Tentukan Tema Baru
                     </h3>
@@ -1248,7 +1629,7 @@ export default function App() {
                         <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide">Pilih Peserta Sasaran</label>
                         <select
                           required
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={themeFormNip}
                           onChange={(e) => setThemeFormNip(e.target.value)}
                         >
@@ -1274,7 +1655,7 @@ export default function App() {
                           required
                           rows={3}
                           placeholder="Tulis topik atau studi kasus secara detail..."
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={themeFormTitle}
                           onChange={(e) => setThemeFormTitle(e.target.value)}
                         />
@@ -1286,7 +1667,7 @@ export default function App() {
                           type="number"
                           required
                           min={5}
-                          className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-slate-900 bg-white"
+                          className="w-full mt-1 px-3 py-2 rounded-sm border border-slate-200 text-xs focus:outline-hidden focus:ring-1 focus:ring-brand-orange bg-white"
                           value={themeFormDuration}
                           onChange={(e) => setThemeFormDuration(e.target.value)}
                         />
@@ -1300,7 +1681,7 @@ export default function App() {
                           type="file"
                           ref={themeFileRef}
                           accept=".doc,.docx"
-                          className="w-full mt-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
+                          className="w-full mt-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-sm file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
                           onChange={handleGuideFileChange}
                         />
                         {themeFormFile && (
@@ -1313,7 +1694,7 @@ export default function App() {
                       <div className="pt-2">
                         <button
                           type="submit"
-                          className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                          className="w-full py-2 bg-brand-navy hover:bg-slate-800 text-white rounded-sm text-xs font-semibold shadow-xs transition-colors"
                         >
                           Simpan Tema & Format
                         </button>
@@ -1325,10 +1706,10 @@ export default function App() {
                   <div className="lg:col-span-2 space-y-4">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Daftar Tema Aktif</h3>
                     
-                    <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white">
+                    <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-100">
+                          <tr className="bg-slate-50 border-b border-slate-200">
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Peserta</th>
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Tema Penulisan</th>
                             <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Berkas Acuan</th>
@@ -1390,16 +1771,16 @@ export default function App() {
                   </div>
                   <button
                     onClick={fetchAdminData}
-                    className="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all border border-slate-200 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
+                    className="p-2 bg-slate-100 hover:bg-slate-200 rounded-sm transition-all border border-slate-200 flex items-center gap-1.5 text-xs font-semibold text-slate-700"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Segarkan Layar
                   </button>
                 </div>
 
-                <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white">
+                <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-100">
+                      <tr className="bg-slate-50 border-b border-slate-200">
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Nama / NIP</th>
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Tema & Durasi</th>
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Pencatatan Waktu</th>
@@ -1497,10 +1878,10 @@ export default function App() {
                 {/* Filter and Search Bar */}
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                   {/* Two tabs */}
-                  <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 self-start">
+                  <div className="flex bg-slate-100 p-1 rounded-sm border border-slate-200 self-start">
                     <button
                       onClick={() => setActiveUploadTab("policy_brief")}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      className={`px-4 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                         activeUploadTab === "policy_brief"
                           ? "bg-white text-slate-900 shadow-sm"
                           : "text-slate-600 hover:text-slate-900"
@@ -1510,7 +1891,7 @@ export default function App() {
                     </button>
                     <button
                       onClick={() => setActiveUploadTab("paparan")}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      className={`px-4 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                         activeUploadTab === "paparan"
                           ? "bg-white text-slate-900 shadow-sm"
                           : "text-slate-600 hover:text-slate-900"
@@ -1520,7 +1901,7 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-xl px-3 py-2 sm:max-w-xs w-full">
+                  <div className="flex items-center gap-3 bg-white border border-slate-200 rounded-sm px-3 py-2 sm:max-w-xs w-full">
                     <Search className="w-4 h-4 text-slate-400" />
                     <input
                       type="text"
@@ -1533,13 +1914,14 @@ export default function App() {
                 </div>
 
                 {/* Submissions list Table */}
-                <div className="border border-slate-100 rounded-2xl overflow-hidden bg-white">
+                <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-100">
+                      <tr className="bg-slate-50 border-b border-slate-200">
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Nama / NIP</th>
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Nama Berkas</th>
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Waktu Unggah</th>
+                        <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Status</th>
                         <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-right">Berkas & Aksi</th>
                       </tr>
                     </thead>
@@ -1552,7 +1934,7 @@ export default function App() {
                               <p className="text-[10px] text-slate-400">NIP. {sub.nip}</p>
                             </td>
                             <td className="p-3">
-                              <span className="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-100 px-2 py-1 rounded block max-w-sm truncate">
+                              <span className="text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 px-2 py-1 rounded-sm block max-w-sm truncate">
                                 {sub.filename}
                               </span>
                             </td>
@@ -1562,18 +1944,53 @@ export default function App() {
                                 timeStyle: "short"
                               })}
                             </td>
+                            <td className="p-3">
+                              {(() => {
+                                if (sub.type !== "policy_brief") {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider bg-slate-100 text-slate-500 border border-slate-200">
+                                      -
+                                    </span>
+                                  );
+                                }
+                                const m = monitoringList.find((x) => x.nip === sub.nip);
+                                if (!m || !m.endTime) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      Tepat Waktu
+                                    </span>
+                                  );
+                                }
+                                const uploadTime = new Date(sub.uploadedAt).getTime();
+                                const endTime = new Date(m.endTime).getTime();
+                                const isLate = uploadTime > endTime;
+                                if (isLate) {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">
+                                      Terlambat
+                                    </span>
+                                  );
+                                } else {
+                                  return (
+                                    <span className="px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                      Tepat Waktu
+                                    </span>
+                                  );
+                                }
+                              })()}
+                            </td>
                             <td className="p-3 text-right">
                               <div className="flex justify-end items-center gap-1">
                                 <a
                                   href={`/api/download/${sub.nip}/${sub.type}`}
-                                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[10px] font-semibold shadow-xs flex items-center gap-1"
+                                  className="px-3 py-1.5 bg-brand-navy hover:bg-slate-800 text-white rounded-sm text-[10px] font-semibold shadow-xs flex items-center gap-1"
                                 >
                                   <Download className="w-3.5 h-3.5" /> Unduh
                                 </a>
                                 {currentUser.role === "admin" && (
                                   <button
                                     onClick={() => handleDeleteUpload(sub.nip, sub.type, sub.filename)}
-                                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
+                                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-sm transition-colors"
                                     title="Hapus berkas ini"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1585,7 +2002,7 @@ export default function App() {
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={4} className="p-8 text-center text-slate-400 text-xs">
+                          <td colSpan={5} className="p-8 text-center text-slate-400 text-xs">
                             Belum ada berkas yang diunggah untuk kategori ini.
                           </td>
                         </tr>
@@ -1605,7 +2022,7 @@ export default function App() {
                 </div>
 
                 {!pesertaTheme ? (
-                  <div className="p-8 border border-dashed border-slate-200 rounded-3xl text-center bg-slate-50 max-w-lg mx-auto">
+                  <div className="p-8 border border-dashed border-slate-300 rounded-sm text-center bg-slate-50 max-w-lg mx-auto">
                     <BookOpen className="w-12 h-12 text-slate-400 mx-auto mb-3" />
                     <h3 className="text-sm font-bold text-slate-900">Ujian Belum Dibuka</h3>
                     <p className="text-xs text-slate-500 mt-1">
@@ -1617,9 +2034,9 @@ export default function App() {
                     
                     {/* Theme and Instructions Box */}
                     <div className="lg:col-span-2 space-y-6">
-                      <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100 space-y-4">
+                      <div className="bg-slate-50 rounded-sm p-6 border border-slate-200 space-y-4">
                         <div>
-                          <span className="px-2 py-0.5 bg-amber-500/15 text-amber-700 text-[10px] font-bold rounded-md border border-amber-500/25">
+                          <span className="px-2 py-0.5 bg-brand-orange/15 text-brand-orange text-[10px] font-bold rounded-sm border border-brand-orange/25">
                             TEMA UJIAN ANDA
                           </span>
                           <h3 className="text-base font-bold font-display text-slate-900 mt-2 leading-relaxed">
@@ -1645,8 +2062,8 @@ export default function App() {
 
                       {/* Workspace Controls */}
                       {pesertaTimer?.status === "belum_mulai" && (
-                        <div className="p-6 border border-amber-100 bg-amber-500/5 rounded-2xl text-center space-y-4 max-w-md mx-auto">
-                          <Timer className="w-10 h-10 text-amber-600 mx-auto animate-pulse-slow" />
+                        <div className="p-6 border border-amber-200 bg-amber-500/5 rounded-sm text-center space-y-4 max-w-md mx-auto">
+                          <Timer className="w-10 h-10 text-brand-orange mx-auto animate-pulse-slow" />
                           <div className="space-y-1">
                             <h4 className="text-sm font-bold text-slate-900">Konfirmasi Mulai Ujian</h4>
                             <p className="text-xs text-slate-500">
@@ -1655,7 +2072,7 @@ export default function App() {
                           </div>
                           <button
                             onClick={handleStartWriting}
-                            className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-md transition-colors"
+                            className="px-6 py-2.5 bg-brand-navy hover:bg-slate-800 text-white text-xs font-bold rounded-sm shadow-md transition-colors"
                           >
                             Mulai Menulis Sekarang
                           </button>
@@ -1663,13 +2080,13 @@ export default function App() {
                       )}
 
                       {pesertaTimer?.status === "menulis" && (
-                        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <div className="bg-white p-6 rounded-sm border border-slate-200 shadow-xs space-y-4">
                           <div className="flex items-center gap-3 text-emerald-600">
                             <Clock className="w-5 h-5 animate-pulse-slow" />
                             <h4 className="text-xs font-bold uppercase tracking-wider">Sesi Pengerjaan Sedang Berlangsung</h4>
                           </div>
 
-                          <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="p-4 bg-slate-50 rounded-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
                             <div>
                               <p className="text-xs text-slate-500">Sisa waktu pengerjaan Anda:</p>
                               <p className="text-2xl font-black font-mono text-slate-900 mt-1">
@@ -1690,13 +2107,13 @@ export default function App() {
                               <input
                                 type="file"
                                 accept=".doc,.docx,.pdf"
-                                className="flex-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
+                                className="flex-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-sm file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
                                 onChange={(e) => setPesertaFilePb(e.target.files ? e.target.files[0] : null)}
                               />
                               <button
                                 onClick={() => handleUploadFile("policy_brief")}
                                 disabled={!pesertaFilePb || uploadProgress}
-                                className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
+                                className="px-4 py-1.5 bg-brand-navy hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-semibold rounded-sm transition-colors flex items-center justify-center gap-1"
                               >
                                 {uploadProgress ? <RefreshCw className="w-3 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Unggah Berkas
                               </button>
@@ -1709,7 +2126,7 @@ export default function App() {
                       )}
 
                       {pesertaTimer?.status === "selesai" && (
-                        <div className="p-6 border border-rose-100 bg-rose-50/20 rounded-2xl text-center space-y-3">
+                        <div className="p-6 border border-rose-200 bg-rose-50/20 rounded-sm text-center space-y-3">
                           <Lock className="w-10 h-10 text-rose-600 mx-auto" />
                           <div>
                             <h4 className="text-sm font-bold text-slate-900">Sesi Ujian Telah Ditutup</h4>
@@ -1723,8 +2140,8 @@ export default function App() {
 
                     {/* Quick guidelines sidebar */}
                     <div className="space-y-4">
-                      <div className="bg-slate-900 text-white rounded-2xl p-5 space-y-3">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1">
+                      <div className="bg-brand-navy text-white rounded-sm p-5 space-y-3">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-brand-orange flex items-center gap-1">
                           <Info className="w-3.5 h-3.5" /> Panduan Pelaksanaan
                         </h4>
                         <ul className="space-y-2 text-[10px] text-slate-300 list-disc list-inside leading-relaxed">
@@ -1748,7 +2165,7 @@ export default function App() {
                   <p className="text-xs text-slate-500 mt-0.5">Unggah slide presentasi JPT yang akan dipaparkan di hadapan dewan penilai.</p>
                 </div>
 
-                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 space-y-4">
+                <div className="bg-slate-50 p-6 rounded-sm border border-slate-200 space-y-4">
                   <div className="space-y-1">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Unggah Berkas Paparan</h3>
                     <p className="text-xs text-slate-500">
@@ -1760,22 +2177,22 @@ export default function App() {
                     <input
                       type="file"
                       accept=".pdf,.ppt,.pptx"
-                      className="flex-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
+                      className="flex-1 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-sm file:border-0 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 file:cursor-pointer"
                       onChange={(e) => setPesertaFilePr(e.target.files ? e.target.files[0] : null)}
                     />
                     <button
                       onClick={() => handleUploadFile("paparan")}
                       disabled={!pesertaFilePr || uploadProgress}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1 shadow-xs"
+                      className="px-4 py-2 bg-brand-navy hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-semibold rounded-sm transition-all flex items-center justify-center gap-1 shadow-xs"
                     >
                       {uploadProgress ? <RefreshCw className="w-3 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Unggah Slide
                     </button>
                   </div>
                 </div>
 
-                <div className="p-5 border border-slate-100 rounded-2xl bg-white space-y-3">
+                <div className="p-5 border border-slate-200 rounded-sm bg-white space-y-3">
                   <h4 className="text-xs font-bold text-slate-900">Status Bahan Paparan</h4>
-                  <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between text-xs">
+                  <div className="p-4 bg-slate-50 rounded-sm border border-slate-200 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2.5">
                       <FileCheck className="w-5 h-5 text-emerald-600" />
                       <div>
@@ -1797,13 +2214,13 @@ export default function App() {
                 </div>
 
                 {/* Submenu Tahap Penilaian */}
-                <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 self-start max-w-md">
+                <div className="flex bg-slate-100 p-1 rounded-sm border border-slate-200 self-start max-w-md">
                   <button
                     onClick={() => {
                       setEvalActiveStage("policy_brief");
                       setSelectedCandidate(null);
                     }}
-                    className={`flex-1 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    className={`flex-1 px-4 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                       evalActiveStage === "policy_brief"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
@@ -1816,7 +2233,7 @@ export default function App() {
                       setEvalActiveStage("paparan");
                       setSelectedCandidate(null);
                     }}
-                    className={`flex-1 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    className={`flex-1 px-4 py-1.5 rounded-sm text-xs font-semibold transition-all ${
                       evalActiveStage === "paparan"
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
