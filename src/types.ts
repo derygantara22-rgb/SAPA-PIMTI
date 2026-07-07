@@ -27,6 +27,15 @@ export interface Submission {
   type: "policy_brief" | "paparan";
   filename: string;
   uploadedAt: string;
+  driveFileId?: string;
+  driveFileUrl?: string;
+}
+
+export interface GoogleConfig {
+  spreadsheetId?: string;
+  spreadsheetUrl?: string;
+  folderId?: string;
+  isConnected?: boolean;
 }
 
 export interface Evaluation {

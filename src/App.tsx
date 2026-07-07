@@ -25,7 +25,9 @@ import {
   Timer,
   BarChart2,
   TrendingUp,
-  ListOrdered
+  ListOrdered,
+  Cloud,
+  FileSpreadsheet
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -121,6 +123,261 @@ export default function App() {
   const [evalScores, setEvalScores] = useState<Record<string, number>>({});
   const [evalNotes, setEvalNotes] = useState("");
   const [pimpinanSearch, setPimpinanSearch] = useState("");
+
+  // Google Workspace Integration states
+  const [googleUser, setGoogleUser] = useState<any>(null);
+  const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [googleConfig, setGoogleConfig] = useState<any>({ isConnected: false });
+  const [isSyncingSheets, setIsSyncingSheets] = useState(false);
+  const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+
+  // Google Auth Listener
+  useEffect(() => {
+    import("./googleAuth").then(({ initAuth }) => {
+      initAuth(
+        (gUser, token) => {
+          setGoogleUser(gUser);
+          setGoogleToken(token);
+          fetchGoogleConfig();
+        },
+        () => {
+          setGoogleUser(null);
+          setGoogleToken(null);
+        }
+      );
+    });
+    fetchGoogleConfig();
+  }, []);
+
+  const fetchGoogleConfig = async () => {
+    try {
+      const res = await fetch("/api/google/config");
+      if (res.ok) {
+        const config = await res.json();
+        setGoogleConfig(config);
+      }
+    } catch (err) {
+      console.error("Gagal memuat konfigurasi Google:", err);
+    }
+  };
+
+  const handleConnectGoogle = async () => {
+    setIsConnectingGoogle(true);
+    try {
+      const { googleSignIn } = await import("./googleAuth");
+      const result = await googleSignIn();
+      if (result) {
+        setGoogleUser(result.user);
+        setGoogleToken(result.accessToken);
+        
+        // Connect to server and setup Sheets & Folder
+        const res = await fetch("/api/google/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accessToken: result.accessToken })
+        });
+        
+        const data = await res.json();
+        if (res.ok) {
+          setGoogleConfig(data.config);
+          showToast(data.message, "success");
+        } else {
+          showToast(data.message || "Gagal menginisialisasi spreadsheet database.", "error");
+        }
+      }
+    } catch (err: any) {
+      console.error(err);
+      showToast("Gagal masuk dengan Google: " + err.message, "error");
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  };
+
+  const handleDisconnectGoogle = async () => {
+    askConfirmation(
+      "Matikan Integrasi Google Workspace?",
+      "Koneksi ke Google Sheets dan Google Drive akan dinonaktifkan. Data lokal Anda tidak akan terhapus.",
+      async () => {
+        try {
+          const res = await fetch("/api/google/disconnect", { method: "POST" });
+          if (res.ok) {
+            const { logoutGoogle } = await import("./googleAuth");
+            await logoutGoogle();
+            setGoogleUser(null);
+            setGoogleToken(null);
+            setGoogleConfig({ isConnected: false });
+            showToast("Integrasi Google Workspace dinonaktifkan.", "success");
+          }
+        } catch (err) {
+          showToast("Gagal memutuskan integrasi.", "error");
+        }
+      }
+    );
+  };
+
+  const handleSyncToSheets = async () => {
+    if (!googleToken) {
+      showToast("Hubungkan akun Google Anda terlebih dahulu!", "error");
+      return;
+    }
+    setIsSyncingSheets(true);
+    try {
+      const res = await fetch("/api/google/sync-to-sheets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accessToken: googleToken })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(data.message, "success");
+        fetchAdminData();
+      } else {
+        showToast(data.message, "error");
+      }
+    } catch (err) {
+      showToast("Gagal melakukan sinkronisasi ekspor.", "error");
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  const handleSyncFromSheets = async () => {
+    if (!googleToken) {
+      showToast("Hubungkan akun Google Anda terlebih dahulu!", "error");
+      return;
+    }
+    askConfirmation(
+      "Sinkronisasikan Impor dari Google Sheets?",
+      "Data di aplikasi lokal saat ini akan ditimpa dengan data terbaru dari Google Sheets Anda. Lanjutkan?",
+      async () => {
+        setIsSyncingSheets(true);
+        try {
+          const res = await fetch("/api/google/sync-from-sheets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ accessToken: googleToken })
+          });
+          const data = await res.json();
+          if (res.ok) {
+            showToast(data.message, "success");
+            fetchAdminData();
+          } else {
+            showToast(data.message, "error");
+          }
+        } catch (err) {
+          showToast("Gagal melakukan sinkronisasi impor.", "error");
+        } finally {
+          setIsSyncingSheets(false);
+        }
+      }
+    );
+  };
+
+  const handleExportToXls = () => {
+    const ranked = getRankedCandidates();
+    
+    let html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <!--[if gte mso 9]>
+        <xml>
+          <x:ExcelWorkbook>
+            <x:ExcelWorksheets>
+              <x:ExcelWorksheet>
+                <x:Name>Ranking Kandidat JPT</x:Name>
+                <x:WorksheetOptions>
+                  <x:DisplayGridlines/>
+                </x:WorksheetOptions>
+              </x:ExcelWorksheet>
+            </x:ExcelWorksheets>
+          </x:ExcelWorkbook>
+        </xml>
+        <![endif]-->
+        <meta http-equiv="content-type" content="text/plain; charset=UTF-8"/>
+        <style>
+          table { border-collapse: collapse; }
+          th { background-color: #0f172a; color: #ffffff; font-weight: bold; font-family: sans-serif; font-size: 11pt; border: 1px solid #cbd5e1; text-align: center; }
+          td { font-family: sans-serif; font-size: 10pt; border: 1px solid #cbd5e1; padding: 6px; }
+          .text-center { text-align: center; }
+          .font-bold { font-weight: bold; }
+          .bg-title { background-color: #f1f5f9; text-align: center; font-size: 14pt; font-weight: bold; font-family: sans-serif; }
+        </style>
+      </head>
+      <body>
+        <table>
+          <tr>
+            <td colspan="8" class="bg-title" style="height: 40px; vertical-align: middle;">TABEL PERINGKAT KUMULATIF CALON JPT - SAPA PIMTI BASARNAS</td>
+          </tr>
+          <tr>
+            <td colspan="8" style="height: 20px; font-style: italic; font-size: 9pt; color: #64748b; vertical-align: middle;">Diekspor pada: ${new Date().toLocaleString("id-ID")}</td>
+          </tr>
+          <tr><td colspan="8"></td></tr>
+          <thead>
+            <tr>
+              <th style="width: 80px;">Peringkat</th>
+              <th style="width: 250px;">Nama Kandidat</th>
+              <th style="width: 180px;">NIP</th>
+              <th style="width: 120px;">Policy Brief</th>
+              <th style="width: 120px;">Paparan</th>
+              <th style="width: 120px;">Wawancara</th>
+              <th style="width: 120px;">Rata-rata Nilai</th>
+              <th style="width: 150px;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    ranked.forEach((c, index) => {
+      const rank = index + 1;
+      let stagesCompleted = 0;
+      if (c.pb > 0) stagesCompleted++;
+      if (c.pr > 0) stagesCompleted++;
+      if (c.wa > 0) stagesCompleted++;
+      
+      let statusLabel = "Belum Dinilai";
+      if (stagesCompleted === 3) {
+        statusLabel = "Lengkap";
+      } else if (stagesCompleted > 0) {
+        statusLabel = `Sebagian (${stagesCompleted}/3)`;
+      }
+
+      const pbVal = c.pb > 0 ? c.pb.toFixed(1) : "-";
+      const prVal = c.pr > 0 ? c.pr.toFixed(1) : "-";
+      const waVal = c.wa > 0 ? c.wa.toFixed(1) : "-";
+      const totalVal = c.total > 0 ? c.total.toFixed(1) : "-";
+
+      html += `
+            <tr>
+              <td class="text-center font-bold">${rank}</td>
+              <td class="font-bold">${c.nama}</td>
+              <td style="mso-number-format:'@';">${c.nip}</td>
+              <td class="text-center">${pbVal}</td>
+              <td class="text-center">${prVal}</td>
+              <td class="text-center">${waVal}</td>
+              <td class="text-center font-bold" style="background-color: #f1f5f9;">${totalVal}</td>
+              <td class="text-center">${statusLabel}</td>
+            </tr>
+      `;
+    });
+
+    html += `
+          </tbody>
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Ranking_Kandidat_JPT_Basarnas_${new Date().toISOString().slice(0, 10)}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast("Tabel peringkat berhasil diekspor sebagai berkas XLS!", "success");
+  };
 
   // Restore session from localStorage on mount
   useEffect(() => {
@@ -617,7 +874,10 @@ export default function App() {
       const base64Data = await getBase64(targetFile);
       const res = await fetch("/api/peserta/upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          "Content-Type": "application/json",
+          "x-google-token": googleToken || ""
+        },
         body: JSON.stringify({
           nip: currentUser.nip,
           type,
@@ -1030,6 +1290,17 @@ export default function App() {
                     >
                       <Upload className="w-4 h-4" /> Monitoring Unggahan
                     </button>
+
+                    <button
+                      onClick={() => setActiveMenu("integrasi_google")}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
+                        activeMenu === "integrasi_google"
+                          ? "bg-white/10 text-white border-brand-orange shadow-xs"
+                          : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <Cloud className="w-4 h-4" /> Database Google Sheets
+                    </button>
                   </>
                 )}
 
@@ -1327,7 +1598,18 @@ export default function App() {
                       <ListOrdered className="w-4 h-4 text-slate-500" />
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Tabel Peringkat Kumulatif Calon JPT</h3>
                     </div>
-                    <span className="text-[10px] text-slate-500 italic">Diurutkan berdasarkan Rata-rata Skor Tertinggi</span>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                      <span className="text-[10px] text-slate-500 italic">Diurutkan berdasarkan Rata-rata Skor Tertinggi</span>
+                      <button
+                        onClick={handleExportToXls}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-sm text-xs font-bold transition-all shadow-xs"
+                        id="btn-export-ranking-xls"
+                        title="Ekspor ke Excel (.xls)"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Ekspor ke XLS</span>
+                      </button>
+                    </div>
                   </div>
 
                   <table className="w-full text-left border-collapse">
@@ -2411,6 +2693,188 @@ export default function App() {
                     )}
                   </div>
                 </div>
+              </div>
+            )}
+            
+            {/* GOOGLE WORKSPACE INTEGRATION VIEW */}
+            {currentUser.role === "admin" && activeMenu === "integrasi_google" && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold font-display text-slate-900 flex items-center gap-2">
+                    <Cloud className="w-5 h-5 text-brand-orange animate-pulse" />
+                    Integrasi Google Sheets & Google Drive
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Hubungkan SAPA PIMTI ke ekosistem Google Workspace untuk menggunakan Google Sheets sebagai cloud database serta Google Drive sebagai media penyimpanan berkas cadangan (backup).
+                  </p>
+                </div>
+
+                {!googleConfig?.isConnected ? (
+                  <div className="max-w-2xl bg-slate-50 rounded-sm border border-slate-200 p-8 text-center space-y-6">
+                    <div className="w-16 h-16 bg-white border border-slate-200 shadow-xs rounded-full flex items-center justify-center mx-auto">
+                      <Cloud className="w-8 h-8 text-slate-400" />
+                    </div>
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-bold text-slate-900">Hubungkan Akun Google</h3>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                        Dengan mengaktifkan integrasi, sistem akan otomatis membuat Google Spreadsheet khusus bernama <strong className="text-slate-800">"SAPA_PIMTI_DATABASE"</strong> dan folder Google Drive <strong className="text-slate-800">"SAPA_PIMTI_BERKAS"</strong> untuk menyimpan berkas Policy Brief dan Paparan peserta secara tersinkronisasi.
+                      </p>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        disabled={isConnectingGoogle}
+                        onClick={handleConnectGoogle}
+                        className="px-6 py-3 bg-brand-navy hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-sm transition-all shadow-md inline-flex items-center gap-2"
+                      >
+                        {isConnectingGoogle ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Menghubungkan ke Google...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Cloud className="w-4 h-4 text-brand-orange" />
+                            <span>Hubungkan ke Google Workspace</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {/* Connection Status Banner */}
+                    <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-sm flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">Sistem Berhasil Terkoneksi ke Google Workspace</p>
+                          <p className="text-[10px] text-slate-500">Database tersinkronisasi. Berkas baru peserta otomatis dicadangkan ke Google Drive.</p>
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-xs text-[10px] font-bold uppercase tracking-wider">
+                        Aktif
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {/* Google Sheets Information */}
+                      <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                              Database Google Sheets
+                            </h4>
+                            <p className="text-[10px] text-slate-500 mt-1">Spreadsheet utama yang digunakan sebagai backup relasional tabel database.</p>
+                          </div>
+                        </div>
+                        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs font-mono break-all text-slate-600">
+                          ID: {googleConfig.spreadsheetId || "N/A"}
+                        </div>
+                        {googleConfig.spreadsheetUrl && (
+                          <a
+                            href={googleConfig.spreadsheetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-center rounded-sm text-xs font-semibold block transition-colors border border-slate-200"
+                          >
+                            Buka Google Sheets di Tab Baru ↗
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Google Drive Information */}
+                      <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                              Media Penyimpanan Google Drive
+                            </h4>
+                            <p className="text-[10px] text-slate-500 mt-1">Folder khusus di Drive Anda yang menampung unggahan berkas asli dari seluruh peserta.</p>
+                          </div>
+                        </div>
+                        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs font-mono break-all text-slate-600">
+                          ID: {googleConfig.folderId || "N/A"}
+                        </div>
+                        {googleConfig.folderId && (
+                          <a
+                            href={`https://drive.google.com/drive/folders/${googleConfig.folderId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-center rounded-sm text-xs font-semibold block transition-colors border border-slate-200"
+                          >
+                            Buka Folder Google Drive ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Synchronization Controls */}
+                    <div className="border border-slate-200 rounded-sm bg-slate-50 p-6 space-y-6">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Pusat Sinkronisasi Basis Data Dua Arah</h3>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Kelola data di server lokal dan awan secara fleksibel menggunakan fitur sinkronisasi di bawah.</p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {/* Sync To Google Sheets */}
+                        <div className="bg-white p-5 rounded border border-slate-200 space-y-3">
+                          <h5 className="text-xs font-bold text-slate-900">Ekspor ke Google Sheets (Push)</h5>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            Kirimkan seluruh data pengguna lokal, jadwal timer menulis, daftar file unggahan, dan rekapitulasi penilaian JPT ke Google Sheets. Ini akan memperbarui data spreadsheet saat ini secara menyeluruh.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={isSyncingSheets}
+                            onClick={handleSyncToSheets}
+                            className="w-full py-2.5 bg-brand-navy hover:bg-slate-800 disabled:opacity-50 text-white rounded text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs"
+                          >
+                            {isSyncingSheets ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Cloud className="w-3.5 h-3.5" />
+                            )}
+                            Ekspor & Sinkronkan Sekarang
+                          </button>
+                        </div>
+
+                        {/* Sync From Google Sheets */}
+                        <div className="bg-white p-5 rounded border border-slate-200 space-y-3">
+                          <h5 className="text-xs font-bold text-rose-700">Impor dari Google Sheets (Pull)</h5>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            Ambil data tabel dari Google Sheets untuk menimpa data di database lokal server saat ini. Gunakan fitur ini jika Anda baru saja mengubah data peserta secara manual langsung di dalam Google Sheets.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={isSyncingSheets}
+                            onClick={handleSyncFromSheets}
+                            className="w-full py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 rounded text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                          >
+                            {isSyncingSheets ? (
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
+                            )}
+                            Impor & Perbarui Lokal
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Disconnect Option */}
+                    <div className="pt-4 border-t border-slate-200 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleDisconnectGoogle}
+                        className="px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded transition-all"
+                      >
+                        Putuskan Integrasi Google Workspace
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

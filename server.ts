@@ -37,6 +37,8 @@ interface Submission {
   filename: string;
   fileData: string; // base64
   uploadedAt: string; // ISO string
+  driveFileId?: string;
+  driveFileUrl?: string;
 }
 
 interface ScoreComponent {
@@ -55,12 +57,20 @@ interface Evaluation {
   updatedAt: string;
 }
 
+interface GoogleConfig {
+  spreadsheetId?: string;
+  spreadsheetUrl?: string;
+  folderId?: string;
+  isConnected?: boolean;
+}
+
 interface Database {
   users: User[];
   themes: Theme[];
   timers: TimerState[];
   submissions: Submission[];
   evaluations: Evaluation[];
+  googleConfig?: GoogleConfig;
 }
 
 // Initial seeding of database
@@ -90,6 +100,9 @@ const initialData: Database = {
   timers: [],
   submissions: [],
   evaluations: [],
+  googleConfig: {
+    isConnected: false
+  }
 };
 
 // Database utility helper functions
@@ -112,6 +125,285 @@ function writeDb(data: Database) {
     fs.writeFileSync(DATABASE_FILE, JSON.stringify(data, null, 2), "utf-8");
   } catch (error) {
     console.error("Error writing to database file", error);
+  }
+}
+
+async function clearAndWriteSheet(accessToken: string, spreadsheetId: string, sheetName: string, values: any[][]) {
+  try {
+    // Clear range
+    await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1:Z1000:clear`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      }
+    });
+
+    // Update range
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1?valueInputOption=USER_ENTERED`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        range: `${sheetName}!A1`,
+        majorDimension: "ROWS",
+        values
+      })
+    });
+
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error(`Error updating sheet ${sheetName}:`, txt);
+    }
+  } catch (err) {
+    console.error(`Error clearAndWriteSheet on ${sheetName}:`, err);
+  }
+}
+
+async function readSheetValues(accessToken: string, spreadsheetId: string, sheetName: string): Promise<any[][]> {
+  try {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(sheetName)}!A1:Z1000`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.values || [];
+  } catch (err) {
+    console.error(`Error readSheetValues on ${sheetName}:`, err);
+    return [];
+  }
+}
+
+async function pushDataToGoogleSheets(accessToken: string, spreadsheetId: string, db: Database) {
+  // 1. users
+  const usersValues = [
+    ["nip", "nama", "role", "password"],
+    ...db.users.map(u => [u.nip, u.nama, u.role, u.password || ""])
+  ];
+  await clearAndWriteSheet(accessToken, spreadsheetId, "users", usersValues);
+
+  // 2. themes
+  const themesValues = [
+    ["targetNip", "targetNama", "theme", "duration", "guideFileName", "guideFileData"],
+    ...db.themes.map(t => [t.targetNip, t.targetNama, t.theme, String(t.duration), t.guideFileName || "", t.guideFileData || ""])
+  ];
+  await clearAndWriteSheet(accessToken, spreadsheetId, "themes", themesValues);
+
+  // 3. timers
+  const timersValues = [
+    ["nip", "status", "startTime", "endTime"],
+    ...db.timers.map(t => [t.nip, t.status, t.startTime || "", t.endTime || ""])
+  ];
+  await clearAndWriteSheet(accessToken, spreadsheetId, "timers", timersValues);
+
+  // 4. submissions
+  const subsValues = [
+    ["nip", "nama", "type", "filename", "fileData", "uploadedAt", "driveFileId", "driveFileUrl"],
+    ...db.submissions.map(s => [s.nip, s.nama, s.type, s.filename, s.fileData || "", s.uploadedAt, s.driveFileId || "", s.driveFileUrl || ""])
+  ];
+  await clearAndWriteSheet(accessToken, spreadsheetId, "submissions", subsValues);
+
+  // 5. evaluations
+  const evalsValues = [
+    ["id", "candidateNip", "candidateNama", "evaluatorNip", "evaluatorNama", "stage", "scores", "notes", "updatedAt"],
+    ...db.evaluations.map(e => [e.id, e.candidateNip, e.candidateNama, e.evaluatorNip, e.evaluatorNama, e.stage, JSON.stringify(e.scores), e.notes || "", e.updatedAt])
+  ];
+  await clearAndWriteSheet(accessToken, spreadsheetId, "evaluations", evalsValues);
+}
+
+async function pullDataFromGoogleSheets(accessToken: string, spreadsheetId: string): Promise<Partial<Database>> {
+  const result: Partial<Database> = {};
+
+  // 1. Read users
+  const usersRows = await readSheetValues(accessToken, spreadsheetId, "users");
+  if (usersRows.length > 1) {
+    const headers = usersRows[0];
+    result.users = usersRows.slice(1).map(row => {
+      const u: any = {};
+      headers.forEach((h, i) => {
+        u[h] = row[i] || "";
+      });
+      return u as User;
+    });
+  }
+
+  // 2. Read themes
+  const themesRows = await readSheetValues(accessToken, spreadsheetId, "themes");
+  if (themesRows.length > 1) {
+    const headers = themesRows[0];
+    result.themes = themesRows.slice(1).map(row => {
+      const t: any = {};
+      headers.forEach((h, i) => {
+        if (h === "duration") {
+          t[h] = parseInt(row[i] || "0");
+        } else {
+          t[h] = row[i] || "";
+        }
+      });
+      return t as Theme;
+    });
+  }
+
+  // 3. Read timers
+  const timersRows = await readSheetValues(accessToken, spreadsheetId, "timers");
+  if (timersRows.length > 1) {
+    const headers = timersRows[0];
+    result.timers = timersRows.slice(1).map(row => {
+      const t: any = {};
+      headers.forEach((h, i) => {
+        t[h] = row[i] || "";
+      });
+      return t as TimerState;
+    });
+  }
+
+  // 4. Read submissions
+  const subsRows = await readSheetValues(accessToken, spreadsheetId, "submissions");
+  if (subsRows.length > 1) {
+    const headers = subsRows[0];
+    result.submissions = subsRows.slice(1).map(row => {
+      const s: any = {};
+      headers.forEach((h, i) => {
+        s[h] = row[i] || "";
+      });
+      return s as Submission;
+    });
+  }
+
+  // 5. Read evaluations
+  const evalsRows = await readSheetValues(accessToken, spreadsheetId, "evaluations");
+  if (evalsRows.length > 1) {
+    const headers = evalsRows[0];
+    result.evaluations = evalsRows.slice(1).map(row => {
+      const e: any = {};
+      headers.forEach((h, i) => {
+        if (h === "scores") {
+          try {
+            e[h] = JSON.parse(row[i] || "{}");
+          } catch {
+            e[h] = {};
+          }
+        } else {
+          e[h] = row[i] || "";
+        }
+      });
+      return e as Evaluation;
+    });
+  }
+
+  return result;
+}
+
+async function createSpreadsheetAndFolder(accessToken: string, db: Database): Promise<{ spreadsheetId: string, spreadsheetUrl: string, folderId: string }> {
+  // Create spreadsheet
+  const sheetRes = await fetch("https://sheets.googleapis.com/v4/spreadsheets", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      properties: {
+        title: "SAPA PIMTI BASARNAS - Database Asesmen"
+      },
+      sheets: [
+        { properties: { title: "users" } },
+        { properties: { title: "themes" } },
+        { properties: { title: "timers" } },
+        { properties: { title: "submissions" } },
+        { properties: { title: "evaluations" } }
+      ]
+    })
+  });
+
+  if (!sheetRes.ok) {
+    const errText = await sheetRes.text();
+    throw new Error(`Failed to create spreadsheet: ${errText}`);
+  }
+
+  const sheetData = await sheetRes.json();
+  const spreadsheetId = sheetData.spreadsheetId;
+  const spreadsheetUrl = sheetData.spreadsheetUrl;
+
+  // Create folder in drive
+  const folderRes = await fetch("https://www.googleapis.com/drive/v3/files", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      name: "SAPA PIMTI BASARNAS - Berkas Unggahan",
+      mimeType: "application/vnd.google-apps.folder"
+    })
+  });
+
+  let folderId = "";
+  if (folderRes.ok) {
+    const folderData = await folderRes.json();
+    folderId = folderData.id;
+  } else {
+    const errText = await folderRes.text();
+    console.error("Failed to create folder:", errText);
+  }
+
+  // Populate data
+  await pushDataToGoogleSheets(accessToken, spreadsheetId, db);
+
+  return { spreadsheetId, spreadsheetUrl, folderId };
+}
+
+async function uploadFileToDrive(accessToken: string, filename: string, base64Data: string, folderId?: string) {
+  try {
+    const metadata = {
+      name: filename,
+      parents: folderId ? [folderId] : []
+    };
+
+    const boundary = "-------314159265358979323846";
+    const delimiter = `\r\n--${boundary}\r\n`;
+    const closeDelimiter = `\r\n--${boundary}--`;
+
+    let mimeType = "application/octet-stream";
+    if (filename.endsWith(".pdf")) mimeType = "application/pdf";
+    else if (filename.endsWith(".docx")) mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    else if (filename.endsWith(".pptx")) mimeType = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    else if (filename.endsWith(".ppt")) mimeType = "application/vnd.ms-powerpoint";
+    else if (filename.endsWith(".doc")) mimeType = "application/msword";
+
+    const multipartResponseBody = Buffer.concat([
+      Buffer.from(delimiter + "Content-Type: application/json\r\n\r\n" + JSON.stringify(metadata)),
+      Buffer.from(delimiter + "Content-Type: " + mimeType + "\r\nContent-Transfer-Encoding: base64\r\n\r\n" + base64Data),
+      Buffer.from(closeDelimiter)
+    ]);
+
+    const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`
+      },
+      body: multipartResponseBody
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error("Failed to upload file to Google Drive:", errText);
+      return null;
+    }
+
+    const result = await res.json();
+    return {
+      id: result.id,
+      webContentLink: `https://drive.google.com/uc?export=download&id=${result.id}`
+    };
+  } catch (err) {
+    console.error("Error uploadFileToDrive:", err);
+    return null;
   }
 }
 
@@ -385,6 +677,35 @@ async function startServer() {
       uploadedAt: new Date().toISOString(),
     };
 
+    // Google Drive backup upload if token is available
+    const googleToken = (req.headers["x-google-token"] || req.headers["authorization"]?.toString().replace("Bearer ", "")) as string | undefined;
+    if (googleToken && db.googleConfig?.isConnected && db.googleConfig?.folderId) {
+      uploadFileToDrive(googleToken, filename, fileData, db.googleConfig.folderId)
+        .then((driveRes) => {
+          if (driveRes) {
+            newSubmission.driveFileId = driveRes.id;
+            newSubmission.driveFileUrl = driveRes.webContentLink;
+            // Write database with updated drive fields
+            const dbRefreshed = readDb();
+            const subIndex = dbRefreshed.submissions.findIndex((s) => s.nip === nip && s.type === type);
+            if (subIndex !== -1) {
+              dbRefreshed.submissions[subIndex].driveFileId = driveRes.id;
+              dbRefreshed.submissions[subIndex].driveFileUrl = driveRes.webContentLink;
+              writeDb(dbRefreshed);
+              // Sync to spreadsheet
+              if (dbRefreshed.googleConfig?.spreadsheetId) {
+                pushDataToGoogleSheets(googleToken, dbRefreshed.googleConfig.spreadsheetId, dbRefreshed).catch(e => {
+                  console.error("Failed to sync upload to Google Sheets:", e);
+                });
+              }
+            }
+          }
+        })
+        .catch((err) => {
+          console.error("Google Drive backup failed:", err);
+        });
+    }
+
     db.submissions.push(newSubmission);
 
     // If policy brief uploaded, we can mark timer status as finished or keep it as 'menulis' with sisa waktu
@@ -567,6 +888,102 @@ async function startServer() {
 
     writeDb(db);
     res.json({ message: "Penilaian berhasil disimpan!", evaluation: newEval });
+  });
+
+  // API: Get Google Workspace configuration and connection status
+  app.get("/api/google/config", (req, res) => {
+    const db = readDb();
+    res.json(db.googleConfig || { isConnected: false });
+  });
+
+  // API: Connect Google Workspace (Create Spreadsheet & Folder)
+  app.post("/api/google/connect", async (req, res) => {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      return res.status(400).json({ message: "Access token Google diperlukan!" });
+    }
+
+    try {
+      const db = readDb();
+      const googleInfo = await createSpreadsheetAndFolder(accessToken, db);
+      
+      db.googleConfig = {
+        spreadsheetId: googleInfo.spreadsheetId,
+        spreadsheetUrl: googleInfo.spreadsheetUrl,
+        folderId: googleInfo.folderId,
+        isConnected: true
+      };
+
+      writeDb(db);
+      res.json({
+        message: "Koneksi Google Sheets & Drive berhasil diinisialisasi!",
+        config: db.googleConfig
+      });
+    } catch (err: any) {
+      console.error("Failed to connect Google Workspace:", err);
+      res.status(500).json({ message: "Gagal menghubungkan Google Workspace: " + err.message });
+    }
+  });
+
+  // API: Disconnect Google Workspace
+  app.post("/api/google/disconnect", (req, res) => {
+    const db = readDb();
+    db.googleConfig = {
+      isConnected: false
+    };
+    writeDb(db);
+    res.json({ message: "Koneksi Google Workspace dinonaktifkan." });
+  });
+
+  // API: Manual Sync Local Database to Google Sheets
+  app.post("/api/google/sync-to-sheets", async (req, res) => {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      return res.status(400).json({ message: "Access token Google diperlukan!" });
+    }
+
+    const db = readDb();
+    if (!db.googleConfig?.isConnected || !db.googleConfig?.spreadsheetId) {
+      return res.status(400).json({ message: "Google Workspace belum dikoneksikan!" });
+    }
+
+    try {
+      await pushDataToGoogleSheets(accessToken, db.googleConfig.spreadsheetId, db);
+      res.json({ message: "Database berhasil diekspor dan disinkronkan ke Google Sheets!" });
+    } catch (err: any) {
+      console.error("Sync to sheets error:", err);
+      res.status(500).json({ message: "Gagal melakukan ekspor: " + err.message });
+    }
+  });
+
+  // API: Manual Sync Google Sheets to Local Database
+  app.post("/api/google/sync-from-sheets", async (req, res) => {
+    const { accessToken } = req.body;
+    if (!accessToken) {
+      return res.status(400).json({ message: "Access token Google diperlukan!" });
+    }
+
+    const db = readDb();
+    if (!db.googleConfig?.isConnected || !db.googleConfig?.spreadsheetId) {
+      return res.status(400).json({ message: "Google Workspace belum dikoneksikan!" });
+    }
+
+    try {
+      const sheetData = await pullDataFromGoogleSheets(accessToken, db.googleConfig.spreadsheetId);
+      
+      // Merge spreadsheet data back into local database
+      if (sheetData.users) db.users = sheetData.users;
+      if (sheetData.themes) db.themes = sheetData.themes;
+      if (sheetData.timers) db.timers = sheetData.timers;
+      if (sheetData.submissions) db.submissions = sheetData.submissions;
+      if (sheetData.evaluations) db.evaluations = sheetData.evaluations;
+
+      writeDb(db);
+      res.json({ message: "Database lokal berhasil diperbarui dari Google Sheets!" });
+    } catch (err: any) {
+      console.error("Sync from sheets error:", err);
+      res.status(500).json({ message: "Gagal mengimpor dari Google Sheets: " + err.message });
+    }
   });
 
   // Serve static files in production or hook Vite in development
