@@ -1,0 +1,6 @@
+{
+  "name": "Seleksi JPT Basarnas",
+  "description": "Sistem Seleksi Terbuka Pejabat Pimpinan Tinggi (JPT) di lingkungan Badan Nasional Pencarian dan Pertolongan (Basarnas)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
