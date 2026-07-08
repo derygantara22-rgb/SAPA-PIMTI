@@ -6,6 +6,18 @@ import { initializeApp } from "firebase/app";
 import { getFirestore, doc, getDoc, getDocs, collection, setDoc } from "firebase/firestore";
 
 const PORT = 3000;
+const app = express();
+
+// Configure body size limits to support base64 file uploads (PDF, Word, PPTX)
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// Helper middleware for basic log
+app.use((req, res, next) => {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  next();
+});
+
 const DATABASE_FILE = path.join(process.cwd(), "data.json");
 
 // Initialize Firebase
@@ -536,19 +548,6 @@ async function uploadFileToDrive(accessToken: string, filename: string, base64Da
     return null;
   }
 }
-
-async function startServer() {
-  const app = express();
-
-  // Configure body size limits to support base64 file uploads (PDF, Word, PPTX)
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
-
-  // Helper middleware for basic log
-  app.use((req, res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
-    next();
-  });
 
   // API: Get current server time
   app.get("/api/server-time", (req, res) => {
@@ -1140,28 +1139,38 @@ async function startServer() {
   });
 
   // Serve static files in production or hook Vite in development
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+  async function initializeAppServer() {
+    if (process.env.NODE_ENV !== "production") {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.join(process.cwd(), "dist");
+      app.use(express.static(distPath));
+      app.get("*", (req, res) => {
+        res.sendFile(path.join(distPath, "index.html"));
+      });
+    }
+
+    if (process.env.VERCEL !== "1") {
+      app.listen(PORT, "0.0.0.0", () => {
+        console.log(`[SERVER] Running at http://0.0.0.0:${PORT}`);
+        initializeFirebaseSync().catch((err) => {
+          console.error("[FIREBASE] Async initializeFirebaseSync failed:", err);
+        });
+      });
+    } else {
+      console.log("[SERVER] Running in Vercel Serverless environment. Skip app.listen().");
+      initializeFirebaseSync().catch((err) => {
+        console.error("[FIREBASE] Async initializeFirebaseSync failed in Vercel environment:", err);
+      });
+    }
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`[SERVER] Running at http://0.0.0.0:${PORT}`);
-    initializeFirebaseSync().catch((err) => {
-      console.error("[FIREBASE] Async initializeFirebaseSync failed:", err);
-    });
+  initializeAppServer().catch((err) => {
+    console.error("Failed to initialize server application:", err);
   });
-}
 
-startServer().catch((err) => {
-  console.error("Failed to start server", err);
-});
+  export default app;
