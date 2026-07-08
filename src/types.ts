@@ -1,7 +1,7 @@
 export interface User {
   nip: string;
   nama: string;
-  role: "admin" | "peserta" | "pimpinan";
+  role: "admin" | "peserta" | "komite_talenta";
   password?: string;
 }
 

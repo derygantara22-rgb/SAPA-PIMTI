@@ -27,7 +27,8 @@ import {
   TrendingUp,
   ListOrdered,
   Cloud,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Settings
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -91,7 +92,7 @@ export default function App() {
   const [userFormNip, setUserFormNip] = useState("");
   const [userFormNama, setUserFormNama] = useState("");
   const [userFormPassword, setUserFormPassword] = useState("");
-  const [userFormRole, setUserFormRole] = useState<"admin" | "peserta" | "pimpinan">("peserta");
+  const [userFormRole, setUserFormRole] = useState<"admin" | "peserta" | "komite_talenta">("peserta");
   const [editingNip, setEditingNip] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState("");
   const [userPage, setUserPage] = useState(1);
@@ -107,6 +108,20 @@ export default function App() {
   // 3. Submissions monitoring filters
   const [uploadSearch, setUploadSearch] = useState("");
   const [activeUploadTab, setActiveUploadTab] = useState<"policy_brief" | "paparan">("policy_brief");
+
+  // 3b. Committee Evaluation deadline highlight settings (Admin Only)
+  const [enableDeadlineHighlight, setEnableDeadlineHighlight] = useState<boolean>(() => {
+    const saved = localStorage.getItem("enable_deadline_highlight");
+    return saved ? saved === "true" : true;
+  });
+  const [deadlineValue, setDeadlineValue] = useState<number>(() => {
+    const saved = localStorage.getItem("deadline_value");
+    return saved ? parseInt(saved, 10) : 2; // default 2
+  });
+  const [deadlineUnit, setDeadlineUnit] = useState<"hours" | "minutes">(() => {
+    const saved = localStorage.getItem("deadline_unit");
+    return saved === "minutes" ? "minutes" : "hours"; // default hours
+  });
 
   // 4. Participant view states
   const [pesertaTheme, setPesertaTheme] = useState<Theme | null>(null);
@@ -399,7 +414,7 @@ export default function App() {
         fetchAdminData();
       } else if (currentUser.role === "peserta") {
         fetchPesertaData();
-      } else if (currentUser.role === "pimpinan") {
+      } else if (currentUser.role === "komite_talenta") {
         fetchPimpinanData();
       }
     }
@@ -497,12 +512,12 @@ export default function App() {
   };
 
   // Set default active tab based on role
-  const routeDefaultMenu = (role: "admin" | "peserta" | "pimpinan") => {
+  const routeDefaultMenu = (role: "admin" | "peserta" | "komite_talenta") => {
     if (role === "admin") {
       setActiveMenu("dashboard");
     } else if (role === "peserta") {
       setActiveMenu("policy_brief");
-    } else if (role === "pimpinan") {
+    } else if (role === "komite_talenta") {
       setActiveMenu("dashboard");
     }
   };
@@ -1099,11 +1114,11 @@ export default function App() {
                   <span className={`px-2 py-0.5 rounded-sm text-[9px] font-bold uppercase tracking-wider ${
                     currentUser.role === "admin"
                       ? "bg-brand-orange/20 text-brand-orange border border-brand-orange/30"
-                      : currentUser.role === "pimpinan"
+                      : currentUser.role === "komite_talenta"
                       ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
                       : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
                   }`}>
-                    {currentUser.role}
+                    {currentUser.role === "komite_talenta" ? "Komite Talenta" : currentUser.role}
                   </span>
                   <span className="text-[10px] text-slate-400">NIP: {currentUser.nip}</span>
                 </div>
@@ -1212,7 +1227,7 @@ export default function App() {
                 className="p-2.5 border border-sky-500/20 bg-sky-500/5 hover:bg-sky-500/10 rounded-sm text-left text-xs transition-all flex justify-between items-center group"
               >
                 <div>
-                  <span className="font-bold text-slate-800 block">Masuk sebagai PIMPINAN (Penilai)</span>
+                  <span className="font-bold text-slate-800 block">Masuk sebagai KOMITE TALENTA (Penilai)</span>
                   <span className="text-[10px] text-slate-500">NIP: pimpinan1 | Pass: pimpinan123</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-sky-600 transition-transform group-hover:translate-x-1" />
@@ -1331,8 +1346,8 @@ export default function App() {
                   </>
                 )}
 
-                {/* Pimpinan / Evaluator Side Menu */}
-                {currentUser.role === "pimpinan" && (
+                {/* Komite Talenta Side Menu */}
+                {currentUser.role === "komite_talenta" && (
                   <>
                     <button
                       onClick={() => setActiveMenu("dashboard")}
@@ -1384,7 +1399,7 @@ export default function App() {
           <main className="flex-1 bg-white rounded-sm shadow-xs border border-slate-200 p-6 overflow-hidden">
             
             {/* JOINT VIEW: DASHBOARD & RANKING (ADMIN & PIMPINAN) */}
-            {((currentUser.role === "admin" || currentUser.role === "pimpinan") && activeMenu === "dashboard") && (
+            {((currentUser.role === "admin" || currentUser.role === "komite_talenta") && activeMenu === "dashboard") && (
               <div className="space-y-6">
                 <div>
                   <h2 className="text-lg font-bold font-display text-slate-900 flex items-center gap-2">
@@ -1699,6 +1714,242 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
+
+                {/* MONITORING PENILAIAN KOMITE TALENTA (ADMIN ONLY) */}
+                {currentUser.role === "admin" && (
+                  <div className="border border-slate-200 rounded-sm overflow-hidden bg-white shadow-xs space-y-4">
+                    <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-slate-500" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                          Monitoring Penilaian Komite Talenta
+                        </h3>
+                      </div>
+                      <span className="text-[10px] text-slate-500 italic">
+                        Matriks Status Penilaian Anggota Komite Talenta terhadap Peserta
+                      </span>
+                    </div>
+
+                    {/* DEADLINE CONFIGURATION PANEL */}
+                    <div className="mx-4 p-3.5 bg-slate-50 border border-slate-200 rounded-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Settings className="w-3.5 h-3.5 text-brand-orange" />
+                          Pengaturan Batas Waktu & Alarm Penilaian
+                        </h4>
+                        <p className="text-[10px] text-slate-500">
+                          Tandai warna merah pada baris peserta jika Komite Talenta belum menyelesaikan penilaian penuh setelah batas waktu berlalu sejak peserta selesai menulis / unggah berkas.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                          <input 
+                            type="checkbox"
+                            checked={enableDeadlineHighlight}
+                            onChange={(e) => {
+                              setEnableDeadlineHighlight(e.target.checked);
+                              localStorage.setItem("enable_deadline_highlight", String(e.target.checked));
+                            }}
+                            className="rounded-sm border-slate-300 text-brand-orange focus:ring-brand-orange w-3.5 h-3.5"
+                          />
+                          Aktifkan Alarm Visual
+                        </label>
+
+                        {enableDeadlineHighlight && (
+                          <div className="flex items-center gap-2 bg-white px-2 py-1 border border-slate-200 rounded-sm shadow-2xs">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Batas:</span>
+                            <input
+                              type="number"
+                              min="1"
+                              value={deadlineValue}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10) || 1;
+                                setDeadlineValue(val);
+                                localStorage.setItem("deadline_value", String(val));
+                              }}
+                              className="w-12 px-1.5 py-0.5 text-xs text-center border border-slate-300 rounded-sm font-bold text-slate-800 focus:outline-hidden focus:ring-1 focus:ring-brand-orange"
+                            />
+                            <select
+                              value={deadlineUnit}
+                              onChange={(e) => {
+                                const unit = e.target.value as "hours" | "minutes";
+                                setDeadlineUnit(unit);
+                                localStorage.setItem("deadline_unit", unit);
+                              }}
+                              className="px-1.5 py-0.5 text-xs border border-slate-300 rounded-sm bg-slate-50 font-medium text-slate-600 cursor-pointer focus:outline-hidden focus:ring-1 focus:ring-brand-orange"
+                            >
+                              <option value="hours">Jam</option>
+                              <option value="minutes">Menit</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-4 overflow-x-auto">
+                      {users.filter(u => u.role === "komite_talenta").length === 0 ? (
+                        <div className="text-center py-6 text-slate-500 text-xs bg-slate-50 border border-dashed border-slate-200 rounded-sm">
+                          Belum ada pengguna dengan hak akses Komite Talenta yang terdaftar.
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                              <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center w-12">No</th>
+                              <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 w-64">Nama Kandidat Peserta</th>
+                              {users.filter(u => u.role === "komite_talenta").map(m => (
+                                <th key={m.nip} className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center min-w-[180px]">
+                                  {m.nama}
+                                  <span className="block text-[8px] font-normal text-slate-400 uppercase tracking-widest mt-0.5">NIP: {m.nip}</span>
+                                </th>
+                              ))}
+                              <th className="p-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center w-28">Status Komite</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {users.filter(u => u.role === "peserta").map((c, index) => {
+                              const committeeMembers = users.filter(u => u.role === "komite_talenta");
+                              
+                              // Calculate completed committee count for this participant
+                              let completedCommittees = 0;
+                              committeeMembers.forEach(m => {
+                                const hasPb = pimpinanData.evaluations.some(e => e.candidateNip === c.nip && e.evaluatorNip === m.nip && e.stage === "policy_brief");
+                                const hasPr = pimpinanData.evaluations.some(e => e.candidateNip === c.nip && e.evaluatorNip === m.nip && e.stage === "paparan");
+                                const hasWa = pimpinanData.evaluations.some(e => e.candidateNip === c.nip && e.evaluatorNip === m.nip && e.stage === "wawancara");
+                                if (hasPb && hasPr && hasWa) {
+                                  completedCommittees++;
+                                }
+                              });
+
+                              // Find participant timing details from monitoringList
+                              const mStatus = monitoringList.find(m => m.nip === c.nip);
+                              const dates: number[] = [];
+                              if (mStatus?.endTime) {
+                                dates.push(new Date(mStatus.endTime).getTime());
+                              }
+                              if (mStatus?.pbUploadedAt) {
+                                dates.push(new Date(mStatus.pbUploadedAt).getTime());
+                              }
+                              if (mStatus?.paparanUploadedAt) {
+                                dates.push(new Date(mStatus.paparanUploadedAt).getTime());
+                              }
+
+                              const referenceTime = dates.length > 0 ? Math.max(...dates) : null;
+                              
+                              let isOverdue = false;
+                              let overdueDurationText = "";
+                              
+                              if (enableDeadlineHighlight && referenceTime && completedCommittees < committeeMembers.length) {
+                                const elapsedMs = Date.now() - referenceTime;
+                                const limitMs = deadlineUnit === "hours" ? deadlineValue * 60 * 60 * 1000 : deadlineValue * 60 * 1000;
+                                
+                                if (elapsedMs > limitMs) {
+                                  isOverdue = true;
+                                  const diffMin = Math.max(0, Math.floor((elapsedMs - limitMs) / (60 * 1000)));
+                                  const overdueHours = Math.floor(diffMin / 60);
+                                  const overdueMins = diffMin % 60;
+                                  
+                                  if (overdueHours > 0) {
+                                    overdueDurationText = `+${overdueHours} jam ${overdueMins} m`;
+                                  } else {
+                                    overdueDurationText = `+${overdueMins} m`;
+                                  }
+                                }
+                              }
+
+                              return (
+                                <tr key={c.nip} className={`transition-colors ${
+                                  isOverdue 
+                                    ? "bg-rose-50/75 hover:bg-rose-100/60 border-l-4 border-l-rose-500" 
+                                    : "hover:bg-slate-50/30"
+                                }`}>
+                                  <td className="p-3 text-center text-slate-500 font-medium">{index + 1}</td>
+                                  <td className="p-3">
+                                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                      <p className="font-bold text-slate-900">{c.nama}</p>
+                                      {isOverdue && (
+                                        <span className="inline-flex items-center gap-1 bg-rose-100 text-rose-800 text-[9px] font-bold px-1.5 py-0.5 rounded-sm border border-rose-200 uppercase animate-pulse w-fit">
+                                          <AlertCircle className="w-3 h-3 text-rose-600" />
+                                          Terlambat Diuji ({overdueDurationText})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[10px] text-slate-400">NIP. {c.nip}</p>
+                                  </td>
+                                  {committeeMembers.map(m => {
+                                    const stagesList: { key: "policy_brief" | "paparan" | "wawancara"; label: string }[] = [
+                                      { key: "policy_brief", label: "PB (Policy Brief)" },
+                                      { key: "paparan", label: "PR (Paparan)" },
+                                      { key: "wawancara", label: "WA (Wawancara)" }
+                                    ];
+
+                                    return (
+                                      <td key={m.nip} className="p-3 text-center">
+                                        <div className="flex items-center justify-center gap-1.5">
+                                          {stagesList.map(st => {
+                                            const ev = pimpinanData.evaluations.find(
+                                              e => e.candidateNip === c.nip && e.evaluatorNip === m.nip && e.stage === st.key
+                                            );
+
+                                            if (ev) {
+                                              const scoresList = Object.values(ev.scores) as number[];
+                                              const avgScore = scoresList.reduce((sum, v) => sum + v, 0) / (scoresList.length || 1);
+                                              
+                                              return (
+                                                <div 
+                                                  key={st.key} 
+                                                  className="flex flex-col items-center justify-center w-12 py-1 px-0.5 bg-emerald-50 text-emerald-800 rounded-xs border border-emerald-200/60"
+                                                  title={`${st.label}: Selesai Dinilai (${avgScore.toFixed(1)} Poin)`}
+                                                >
+                                                  <span className="text-[8px] font-bold uppercase tracking-wide">
+                                                    {st.key === "policy_brief" ? "PB" : st.key === "paparan" ? "PR" : "WA"}
+                                                  </span>
+                                                  <span className="font-mono font-extrabold text-[9px] mt-0.5">{avgScore.toFixed(0)}</span>
+                                                </div>
+                                              );
+                                            } else {
+                                              return (
+                                                <div 
+                                                  key={st.key} 
+                                                  className={`flex flex-col items-center justify-center w-12 py-1 px-0.5 rounded-xs border ${
+                                                    isOverdue 
+                                                      ? "bg-rose-100/40 text-rose-500 border-rose-200/50" 
+                                                      : "bg-slate-50 text-slate-400 border-slate-100"
+                                                  }`}
+                                                  title={`${st.label}: Belum Dinilai`}
+                                                >
+                                                  <span className="text-[8px] font-bold uppercase tracking-wide">
+                                                    {st.key === "policy_brief" ? "PB" : st.key === "paparan" ? "PR" : "WA"}
+                                                  </span>
+                                                  <span className="font-mono font-medium text-[9px] mt-0.5 text-slate-300">-</span>
+                                                </div>
+                                              );
+                                            }
+                                          })}
+                                        </div>
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="p-3 text-center">
+                                    <span className={`px-2 py-1 rounded-sm text-[10px] font-mono font-bold ${
+                                      completedCommittees === committeeMembers.length
+                                        ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                        : completedCommittees > 0
+                                        ? "bg-blue-100 text-blue-800 border border-blue-200"
+                                        : "bg-slate-100 text-slate-400"
+                                    }`}>
+                                      {completedCommittees} / {committeeMembers.length} Komite
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1761,7 +2012,7 @@ export default function App() {
                           onChange={(e) => setUserFormRole(e.target.value as any)}
                         >
                           <option value="peserta">Peserta (User)</option>
-                          <option value="pimpinan">Pimpinan (Evaluator)</option>
+                          <option value="komite_talenta">Komite Talenta (Penilai)</option>
                           <option value="admin">Administrator</option>
                         </select>
                       </div>
@@ -1823,11 +2074,11 @@ export default function App() {
                                   <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
                                     u.role === "admin"
                                       ? "bg-amber-100 text-amber-800 border border-amber-200"
-                                      : u.role === "pimpinan"
+                                      : u.role === "komite_talenta"
                                       ? "bg-sky-100 text-sky-800 border border-sky-200"
                                       : "bg-emerald-100 text-emerald-800 border border-emerald-200"
                                   }`}>
-                                    {u.role}
+                                    {u.role === "komite_talenta" ? "Komite Talenta" : u.role}
                                   </span>
                                 </td>
                                 <td className="p-3 text-right">
@@ -2144,9 +2395,9 @@ export default function App() {
               </div>
             )}
 
-            {/* ADMIN / PIMPINAN VIEW: MONITORING UGGAGAN */}
+             {/* ADMIN / KOMITE TALENTA VIEW: MONITORING UNGGAHAN */}
             {((currentUser.role === "admin" && activeMenu === "monitoring_unggahan") ||
-              (currentUser.role === "pimpinan" && activeMenu === "monitoring_unggahan")) && (
+              (currentUser.role === "komite_talenta" && activeMenu === "monitoring_unggahan")) && (
               <div className="space-y-6">
                 <div>
                   <h2 className="text-lg font-bold font-display text-slate-900">Monitoring Unduh Berkas Peserta</h2>
@@ -2487,8 +2738,8 @@ export default function App() {
               </div>
             )}
 
-            {/* PIMPINAN VIEW: CANDIDATES ASSESSMENT */}
-            {currentUser.role === "pimpinan" && activeMenu === "penilaian" && (
+            {/* KOMITE TALENTA VIEW: CANDIDATES ASSESSMENT */}
+            {currentUser.role === "komite_talenta" && activeMenu === "penilaian" && (
               <div className="space-y-6">
                 <div>
                   <h2 className="text-lg font-bold font-display text-slate-900">Penilaian Kompetensi Calon JPT</h2>

@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User account details including role and credentials",
+      "type": "object",
+      "properties": {
+        "nip": { "type": "string", "description": "Unique NIP identifier" },
+        "nama": { "type": "string", "description": "Full name of user" },
+        "role": { "type": "string", "enum": ["admin", "peserta", "komite_talenta"] },
+        "password": { "type": "string", "description": "Plaintext password for demonstration login" }
+      },
+      "required": ["nip", "nama", "role"]
+    },
+    "Theme": {
+      "title": "Theme",
+      "description": "Assessment themes assigned to participants",
+      "type": "object",
+      "properties": {
+        "targetNip": { "type": "string", "description": "Participant's NIP" },
+        "targetNama": { "type": "string", "description": "Participant's Name" },
+        "theme": { "type": "string", "description": "The assigned theme topic text" },
+        "duration": { "type": "integer", "description": "Duration in minutes" },
+        "guideFileName": { "type": "string" },
+        "guideFileData": { "type": "string" }
+      },
+      "required": ["targetNip", "targetNama", "theme", "duration"]
+    },
+    "TimerState": {
+      "title": "TimerState",
+      "description": "Timer state tracking for participant writing stage",
+      "type": "object",
+      "properties": {
+        "nip": { "type": "string" },
+        "status": { "type": "string", "enum": ["belum_mulai", "menulis", "selesai"] },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" }
+      },
+      "required": ["nip", "status"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Submissions of policy briefs or presentations by candidates",
+      "type": "object",
+      "properties": {
+        "nip": { "type": "string" },
+        "nama": { "type": "string" },
+        "type": { "type": "string", "enum": ["policy_brief", "paparan"] },
+        "filename": { "type": "string" },
+        "fileData": { "type": "string" },
+        "uploadedAt": { "type": "string" },
+        "driveFileId": { "type": "string" },
+        "driveFileUrl": { "type": "string" }
+      },
+      "required": ["nip", "nama", "type", "filename", "fileData", "uploadedAt"]
+    },
+    "Evaluation": {
+      "title": "Evaluation",
+      "description": "Candidate evaluation reports submitted by committee members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "candidateNip": { "type": "string" },
+        "candidateNama": { "type": "string" },
+        "evaluatorNip": { "type": "string" },
+        "evaluatorNama": { "type": "string" },
+        "stage": { "type": "string", "enum": ["policy_brief", "paparan", "wawancara"] },
+        "scores": { "type": "object" },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "candidateNip", "evaluatorNip", "stage", "scores"]
+    },
+    "GoogleConfig": {
+      "title": "GoogleConfig",
+      "description": "Google Drive and Sheets OAuth configuration",
+      "type": "object",
+      "properties": {
+        "spreadsheetId": { "type": "string" },
+        "spreadsheetUrl": { "type": "string" },
+        "folderId": { "type": "string" },
+        "isConnected": { "type": "boolean" }
+      }
+    }
+  },
+  "firestore": {
+    "users": {
+      "schema": "User",
+      "description": "Users database"
+    },
+    "themes": {
+      "schema": "Theme",
+      "description": "Participant themes"
+    },
+    "timers": {
+      "schema": "TimerState",
+      "description": "Participant writing session timers"
+    },
+    "submissions": {
+      "schema": "Submission",
+      "description": "Uploaded presentations and policy brief files"
+    },
+    "evaluations": {
+      "schema": "Evaluation",
+      "description": "Evaluations made by Committee Members"
+    },
+    "googleConfig": {
+      "schema": "GoogleConfig",
+      "description": "Singleton or map representing Google Sheets connection config"
+    }
+  }
+}

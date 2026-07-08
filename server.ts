@@ -2,15 +2,32 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
+import { initializeApp } from "firebase/app";
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc } from "firebase/firestore";
 
 const PORT = 3000;
 const DATABASE_FILE = path.join(process.cwd(), "data.json");
+
+// Initialize Firebase
+const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json");
+let dbFirestore: any = null;
+
+if (fs.existsSync(firebaseConfigPath)) {
+  try {
+    const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
+    const firebaseApp = initializeApp(config);
+    dbFirestore = getFirestore(firebaseApp, config.firestoreDatabaseId);
+    console.log("[FIREBASE] Initialized successfully with Database ID:", config.firestoreDatabaseId);
+  } catch (err) {
+    console.error("[FIREBASE] Error initializing Firebase on server:", err);
+  }
+}
 
 // Structure of our JSON database
 interface User {
   nip: string;
   nama: string;
-  role: "admin" | "peserta" | "pimpinan";
+  role: "admin" | "peserta" | "komite_talenta";
   password?: string;
 }
 
@@ -80,8 +97,8 @@ const initialData: Database = {
     { nip: "19910101", nama: "Budi Santoso, S.ST.", role: "peserta", password: "peserta123" },
     { nip: "19920202", nama: "Andi Wijaya, M.Tr.AP.", role: "peserta", password: "peserta123" },
     { nip: "19930303", nama: "Siti Rahmawati, S.Sos.", role: "peserta", password: "peserta123" },
-    { nip: "pimpinan1", nama: "Drs. Heri Suryono (Penilai Utama)", role: "pimpinan", password: "pimpinan123" },
-    { nip: "pimpinan2", nama: "Marsma TNI Wahyu A. (Penilai Ahli)", role: "pimpinan", password: "pimpinan123" },
+    { nip: "pimpinan1", nama: "Drs. Heri Suryono (Penilai Utama)", role: "komite_talenta", password: "pimpinan123" },
+    { nip: "pimpinan2", nama: "Marsma TNI Wahyu A. (Penilai Ahli)", role: "komite_talenta", password: "pimpinan123" },
   ],
   themes: [
     {
@@ -113,16 +130,129 @@ function readDb(): Database {
       return initialData;
     }
     const data = fs.readFileSync(DATABASE_FILE, "utf-8");
-    return JSON.parse(data);
+    const parsed = JSON.parse(data) as Database;
+    let changed = false;
+    if (parsed.users) {
+      parsed.users = parsed.users.map((u) => {
+        if ((u.role as string) === "pimpinan") {
+          u.role = "komite_talenta";
+          changed = true;
+        }
+        return u;
+      });
+    }
+    if (changed) {
+      fs.writeFileSync(DATABASE_FILE, JSON.stringify(parsed, null, 2), "utf-8");
+    }
+    return parsed;
   } catch (error) {
     console.error("Error reading database file, resetting to initial state", error);
     return initialData;
   }
 }
 
+async function syncToFirestore(db: Database) {
+  if (!dbFirestore) return;
+  try {
+    // Sync users
+    for (const u of db.users) {
+      await setDoc(doc(dbFirestore, "users", u.nip), u);
+    }
+    // Sync themes
+    for (const t of db.themes) {
+      await setDoc(doc(dbFirestore, "themes", t.targetNip), t);
+    }
+    // Sync timers
+    for (const tm of db.timers) {
+      await setDoc(doc(dbFirestore, "timers", tm.nip), tm);
+    }
+    // Sync submissions
+    for (const s of db.submissions) {
+      await setDoc(doc(dbFirestore, "submissions", `${s.nip}_${s.type}`), s);
+    }
+    // Sync evaluations
+    for (const ev of db.evaluations) {
+      await setDoc(doc(dbFirestore, "evaluations", ev.id), ev);
+    }
+    // Sync googleConfig
+    if (db.googleConfig) {
+      await setDoc(doc(dbFirestore, "googleConfig", "main"), db.googleConfig);
+    }
+  } catch (err) {
+    console.error("Firestore sync write failed:", err);
+  }
+}
+
+async function initializeFirebaseSync() {
+  if (!dbFirestore) {
+    console.log("[FIREBASE] Firestore is not initialized, skipping sync.");
+    return;
+  }
+
+  try {
+    console.log("[FIREBASE] Syncing database with Firestore...");
+    const db = readDb();
+
+    // Check if Firestore is empty by getting users
+    const usersSnapshot = await getDocs(collection(dbFirestore, "users"));
+    
+    if (usersSnapshot.empty) {
+      console.log("[FIREBASE] Firestore is empty. Seeding with current database data...");
+      await syncToFirestore(db);
+      console.log("[FIREBASE] Seeding completed.");
+    } else {
+      console.log("[FIREBASE] Found existing data in Firestore. Merging/restoring local data...");
+      const restoredDb: Database = {
+        users: [],
+        themes: [],
+        timers: [],
+        submissions: [],
+        evaluations: []
+      };
+
+      // Restoring Users
+      const usersSnap = await getDocs(collection(dbFirestore, "users"));
+      usersSnap.forEach(d => restoredDb.users.push(d.data() as User));
+
+      // Restoring Themes
+      const themesSnap = await getDocs(collection(dbFirestore, "themes"));
+      themesSnap.forEach(d => restoredDb.themes.push(d.data() as Theme));
+
+      // Restoring Timers
+      const timersSnap = await getDocs(collection(dbFirestore, "timers"));
+      timersSnap.forEach(d => restoredDb.timers.push(d.data() as TimerState));
+
+      // Restoring Submissions
+      const submissionsSnap = await getDocs(collection(dbFirestore, "submissions"));
+      submissionsSnap.forEach(d => restoredDb.submissions.push(d.data() as Submission));
+
+      // Restoring Evaluations
+      const evaluationsSnap = await getDocs(collection(dbFirestore, "evaluations"));
+      evaluationsSnap.forEach(d => restoredDb.evaluations.push(d.data() as Evaluation));
+
+      // Restoring Google Config
+      const googleConfigDoc = await getDoc(doc(dbFirestore, "googleConfig", "main"));
+      if (googleConfigDoc.exists()) {
+        restoredDb.googleConfig = googleConfigDoc.data() as GoogleConfig;
+      } else if (db.googleConfig) {
+        restoredDb.googleConfig = db.googleConfig;
+      }
+
+      // Write to local cache
+      fs.writeFileSync(DATABASE_FILE, JSON.stringify(restoredDb, null, 2), "utf-8");
+      console.log("[FIREBASE] Local database data successfully updated from Firestore.");
+    }
+  } catch (err) {
+    console.error("[FIREBASE] Initial sync from Firestore failed:", err);
+  }
+}
+
 function writeDb(data: Database) {
   try {
     fs.writeFileSync(DATABASE_FILE, JSON.stringify(data, null, 2), "utf-8");
+    if (dbFirestore) {
+      syncToFirestore(data).catch((err) => console.error("Async Firestore sync failed:", err));
+    }
   } catch (error) {
     console.error("Error writing to database file", error);
   }
@@ -1003,6 +1133,9 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`[SERVER] Running at http://0.0.0.0:${PORT}`);
+    initializeFirebaseSync().catch((err) => {
+      console.error("[FIREBASE] Async initializeFirebaseSync failed:", err);
+    });
   });
 }
 

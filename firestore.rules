@@ -1,0 +1,107 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- REUSABLE GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isUserAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+
+    function isValidUser(data) {
+      return data.nip is string && data.nip.size() <= 50 &&
+             data.nama is string && data.nama.size() <= 200 &&
+             data.role is string && (data.role == 'admin' || data.role == 'peserta' || data.role == 'komite_talenta');
+    }
+
+    function isValidTheme(data) {
+      return data.targetNip is string && data.targetNip.size() <= 50 &&
+             data.targetNama is string && data.targetNama.size() <= 200 &&
+             data.theme is string && data.theme.size() <= 1000 &&
+             data.duration is int && data.duration > 0;
+    }
+
+    function isValidTimerState(data) {
+      return data.nip is string && data.nip.size() <= 50 &&
+             data.status is string && (data.status == 'belum_mulai' || data.status == 'menulis' || data.status == 'selesai');
+    }
+
+    function isValidSubmission(data) {
+      return data.nip is string && data.nip.size() <= 50 &&
+             data.nama is string && data.nama.size() <= 200 &&
+             data.type is string && (data.type == 'policy_brief' || data.type == 'paparan') &&
+             data.filename is string && data.filename.size() <= 255;
+    }
+
+    function isValidEvaluation(data) {
+      return data.id is string && data.id.size() <= 150 &&
+             data.candidateNip is string && data.candidateNip.size() <= 50 &&
+             data.evaluatorNip is string && data.evaluatorNip.size() <= 50 &&
+             data.stage is string && (data.stage == 'policy_brief' || data.stage == 'paparan' || data.stage == 'wawancara');
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{nip} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidUser(incoming()) && (isUserAdmin() || nip == request.auth.uid);
+      allow delete: if isUserAdmin();
+    }
+
+    match /themes/{themeId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidTheme(incoming()) && isUserAdmin();
+      allow delete: if isUserAdmin();
+    }
+
+    match /timers/{timerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidTimerState(incoming()) && (isUserAdmin() || incoming().nip == request.auth.uid);
+      allow delete: if isUserAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidSubmission(incoming()) && (isUserAdmin() || incoming().nip == request.auth.uid);
+      allow delete: if isUserAdmin();
+    }
+
+    match /evaluations/{evaluationId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidEvaluation(incoming()) && (isUserAdmin() || incoming().evaluatorNip == request.auth.uid);
+      allow delete: if isUserAdmin();
+    }
+
+    match /googleConfig/{configId} {
+      allow read: if isSignedIn();
+      allow write: if isUserAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if false; // System-administered only
+    }
+  }
+}
