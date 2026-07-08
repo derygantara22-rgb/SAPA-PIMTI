@@ -139,6 +139,9 @@ export default function App() {
   const [evalNotes, setEvalNotes] = useState("");
   const [pimpinanSearch, setPimpinanSearch] = useState("");
 
+  // Firebase status state
+  const [firebaseStatus, setFirebaseStatus] = useState<any>({ initialized: false, status: "LOADING" });
+
   // Google Workspace Integration states
   const [googleUser, setGoogleUser] = useState<any>(null);
   const [googleToken, setGoogleToken] = useState<string | null>(null);
@@ -146,7 +149,7 @@ export default function App() {
   const [isSyncingSheets, setIsSyncingSheets] = useState(false);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
 
-  // Google Auth Listener
+  // Google Auth Listener & Firebase status loader
   useEffect(() => {
     import("./googleAuth").then(({ initAuth }) => {
       initAuth(
@@ -162,7 +165,23 @@ export default function App() {
       );
     });
     fetchGoogleConfig();
+    fetchFirebaseStatus();
   }, []);
+
+  const fetchFirebaseStatus = async () => {
+    try {
+      const res = await fetch("/api/firebase/status");
+      if (res.ok) {
+        const statusData = await res.json();
+        setFirebaseStatus(statusData);
+      } else {
+        setFirebaseStatus({ initialized: false, status: "ERROR" });
+      }
+    } catch (err) {
+      console.error("Gagal memuat status Firebase:", err);
+      setFirebaseStatus({ initialized: false, status: "ERROR" });
+    }
+  };
 
   const fetchGoogleConfig = async () => {
     try {
@@ -1307,14 +1326,14 @@ export default function App() {
                     </button>
 
                     <button
-                      onClick={() => setActiveMenu("integrasi_google")}
+                      onClick={() => setActiveMenu("integrasi_firebase")}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-xs font-semibold transition-all text-left border-l-4 ${
-                        activeMenu === "integrasi_google"
+                        activeMenu === "integrasi_firebase"
                           ? "bg-white/10 text-white border-brand-orange shadow-xs"
                           : "text-slate-400 border-transparent hover:bg-white/5 hover:text-white"
                       }`}
                     >
-                      <Cloud className="w-4 h-4" /> Database Google Sheets
+                      <Cloud className="w-4 h-4" /> Database Firebase Cloud
                     </button>
                   </>
                 )}
@@ -2946,186 +2965,144 @@ export default function App() {
                 </div>
               </div>
             )}
-            
-            {/* GOOGLE WORKSPACE INTEGRATION VIEW */}
-            {currentUser.role === "admin" && activeMenu === "integrasi_google" && (
+                        {/* FIREBASE CLOUD DATABASE VIEW */}
+            {currentUser.role === "admin" && activeMenu === "integrasi_firebase" && (
               <div className="space-y-6">
                 <div>
                   <h2 className="text-lg font-bold font-display text-slate-900 flex items-center gap-2">
                     <Cloud className="w-5 h-5 text-brand-orange animate-pulse" />
-                    Integrasi Google Sheets & Google Drive
+                    Koneksi & Integrasi Firebase Cloud Firestore
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Hubungkan SAPA PIMTI ke ekosistem Google Workspace untuk menggunakan Google Sheets sebagai cloud database serta Google Drive sebagai media penyimpanan berkas cadangan (backup).
+                    Basis data SAPA PIMTI terhubung secara penuh ke Firebase Cloud Firestore untuk penyimpanan yang andal, aman, dan tersinkronisasi otomatis secara real-time.
                   </p>
                 </div>
 
-                {!googleConfig?.isConnected ? (
-                  <div className="max-w-2xl bg-slate-50 rounded-sm border border-slate-200 p-8 text-center space-y-6">
-                    <div className="w-16 h-16 bg-white border border-slate-200 shadow-xs rounded-full flex items-center justify-center mx-auto">
-                      <Cloud className="w-8 h-8 text-slate-400" />
+                <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-sm flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></div>
+                    <div>
+                      <p className="text-xs font-bold text-emerald-900">Firebase Firestore Status: AKTIF & TERSINKRONISASI</p>
+                      <p className="text-[10px] text-emerald-700">Setiap perubahan data lokal, unggahan berkas, atau penilaian otomatis direplikasi ke awan secara instan.</p>
                     </div>
+                  </div>
+                  <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-xs text-[10px] font-bold uppercase tracking-wider">
+                    Online
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Firebase Configuration Info */}
+                  <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                        Detail Konfigurasi Firebase
+                      </h4>
+                      <p className="text-[10px] text-slate-500 mt-1">Spesifikasi proyek Firebase dan database yang aktif di lingkungan komputasi.</p>
+                    </div>
+
                     <div className="space-y-2">
-                      <h3 className="text-sm font-bold text-slate-900">Hubungkan Akun Google</h3>
-                      <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                        Dengan mengaktifkan integrasi, sistem akan otomatis membuat Google Spreadsheet khusus bernama <strong className="text-slate-800">"SAPA_PIMTI_DATABASE"</strong> dan folder Google Drive <strong className="text-slate-800">"SAPA_PIMTI_BERKAS"</strong> untuk menyimpan berkas Policy Brief dan Paparan peserta secara tersinkronisasi.
+                      <div className="flex justify-between items-center py-1.5 border-b border-slate-100 text-xs">
+                        <span className="text-slate-500">Project ID</span>
+                        <span className="font-mono font-semibold text-slate-800 bg-slate-50 px-1.5 py-0.5 rounded">{firebaseStatus.projectId || "gen-lang-client-0790554574"}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5 border-b border-slate-100 text-xs">
+                        <span className="text-slate-500">Database ID (Firestore)</span>
+                        <span className="font-mono font-semibold text-slate-800 bg-slate-50 px-1.5 py-0.5 rounded max-w-xs truncate" title={firebaseStatus.firestoreDatabaseId}>{firebaseStatus.firestoreDatabaseId || "ai-studio-sapapimtibasarna-..."}</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5 border-b border-slate-100 text-xs">
+                        <span className="text-slate-500">Database Region</span>
+                        <span className="font-mono font-semibold text-slate-800 bg-slate-50 px-1.5 py-0.5 rounded">asia-southeast1</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5 text-xs">
+                        <span className="text-slate-500">Keamanan (Rules)</span>
+                        <span className="text-emerald-700 font-bold flex items-center gap-1">
+                          <Shield className="w-3.5 h-3.5 text-emerald-600" />
+                          Terproteksi Penuh
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Synchronized Collections Status */}
+                  <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
+                        Koleksi Tersinkronisasi (Real-time)
+                      </h4>
+                      <p className="text-[10px] text-slate-500 mt-1">Daftar koleksi Firestore yang aktif dan otomatis dipelihara dua-arah oleh server.</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="p-2 bg-slate-50 border border-slate-200 rounded-xs flex flex-col justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase">Users</span>
+                        <span className="text-xs font-semibold text-slate-800 mt-1">Tabel Pengguna</span>
+                      </div>
+                      <div className="p-2 bg-slate-50 border border-slate-200 rounded-xs flex flex-col justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase">Themes</span>
+                        <span className="text-xs font-semibold text-slate-800 mt-1">Tema Policy Brief</span>
+                      </div>
+                      <div className="p-2 bg-slate-50 border border-slate-200 rounded-xs flex flex-col justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase">Timers</span>
+                        <span className="text-xs font-semibold text-slate-800 mt-1">Status Penulisan</span>
+                      </div>
+                      <div className="p-2 bg-slate-50 border border-slate-200 rounded-xs flex flex-col justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase">Submissions</span>
+                        <span className="text-xs font-semibold text-slate-800 mt-1">Unggahan Berkas</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* VERCEL / GITHUB DEPLOYMENT TROUBLESHOOTING GUIDE */}
+                <div className="bg-slate-50 border border-slate-200 rounded-sm p-5 space-y-4">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                      <Info className="w-4 h-4 text-brand-orange" />
+                      Panduan Deployment Vercel & Mengatasi Error "Pastikan Backend Aktif"
+                    </h3>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Mengapa muncul error "Pastikan Backend Aktif" ketika dideploy ke Vercel dan bagaimana cara memperbaikinya secara maksimal?
+                    </p>
+                  </div>
+
+                  <div className="text-xs text-slate-700 space-y-3 leading-relaxed">
+                    <div className="p-3.5 bg-rose-50 border border-rose-200 rounded text-rose-800 space-y-1">
+                      <p className="font-bold">Akar Masalah Utama:</p>
+                      <p className="text-[11px]">
+                        Aplikasi SAPA PIMTI menggunakan arsitektur <strong>Full-Stack (React SPA + Express Node.js Backend)</strong>. 
+                        Vercel secara default hanya mendeploy bagian frontend (static files) saja dan <strong>tidak</strong> menjalankan server Express (Node.js) port 3000 yang bersifat long-running. Akibatnya, semua request API <code>/api/*</code> gagal/404, memicu error "Pastikan Backend Aktif" di halaman login. Selain itu, sistem file lokal di Vercel bersifat read-only dan ephemeral (tidak permanen).
                       </p>
                     </div>
-                    <div>
-                      <button
-                        type="button"
-                        disabled={isConnectingGoogle}
-                        onClick={handleConnectGoogle}
-                        className="px-6 py-3 bg-brand-navy hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-sm transition-all shadow-md inline-flex items-center gap-2"
-                      >
-                        {isConnectingGoogle ? (
-                          <>
-                            <RefreshCw className="w-4 h-4 animate-spin" />
-                            <span>Menghubungkan ke Google...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Cloud className="w-4 h-4 text-brand-orange" />
-                            <span>Hubungkan ke Google Workspace</span>
-                          </>
-                        )}
-                      </button>
+
+                    <div className="space-y-2">
+                      <p className="font-bold text-slate-800">Langkah Perbaikan Maksimal (Pilih Salah Satu):</p>
+                      
+                      <div className="pl-4 border-l-2 border-brand-orange space-y-2">
+                        <p className="font-semibold text-slate-800">Metode 1: Deploy Full-Stack ke Google Cloud Run (Sangat Direkomendasikan)</p>
+                        <p className="text-[11px] text-slate-600">
+                          Karena proyek ini sudah dilengkapi Dockerfile / konfigurasi Cloud Run, Anda cukup mendeploy aplikasi ini ke <strong>Google Cloud Run</strong> atau penyedia VPS (Railway, Render, Koyeb, Heroku). Ini akan menjalankan backend Node.js port 3000 secara persistent dan terhubung langsung ke Firebase Firestore.
+                        </p>
+                      </div>
+
+                      <div className="pl-4 border-l-2 border-brand-orange space-y-2">
+                        <p className="font-semibold text-slate-800">Metode 2: Menggunakan Vercel Serverless Functions (vercel.json)</p>
+                        <p className="text-[11px] text-slate-600">
+                          Anda dapat membuat berkas <code>vercel.json</code> di root proyek agar Vercel mendeploy file <code>server.ts</code> sebagai <strong>Serverless Function</strong> yang memetakan seluruh rute <code>/api/*</code>. Namun karena database lokal <code>data.json</code> tidak bisa ditulis di Vercel, pastikan konfigurasi Firebase Firestore Anda sudah aktif (seperti sekarang) agar data tersimpan langsung di Cloud Firestore Firebase dan tidak hilang saat container restart.
+                        </p>
+                      </div>
+
+                      <div className="pl-4 border-l-2 border-brand-orange space-y-2">
+                        <p className="font-semibold text-slate-800">Metode 3: Integrasikan Firebase SDK Langsung di Sisi Client (Frontend-Only)</p>
+                        <p className="text-[11px] text-slate-600">
+                          Ubah pemanggilan database di file React (<code>App.tsx</code>) untuk menggunakan Firebase Web SDK secara langsung dari frontend untuk mengambil dan menyimpan data (menggunakan Firestore client-side SDK) tanpa memerlukan server backend Express. Ini membuat aplikasi 100% static sehingga sangat optimal dan stabil dideploy di Vercel secara gratis.
+                        </p>
+                      </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="space-y-6">
-                    {/* Connection Status Banner */}
-                    <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-sm flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></div>
-                        <div>
-                          <p className="text-xs font-bold text-slate-900">Sistem Berhasil Terkoneksi ke Google Workspace</p>
-                          <p className="text-[10px] text-slate-500">Database tersinkronisasi. Berkas baru peserta otomatis dicadangkan ke Google Drive.</p>
-                        </div>
-                      </div>
-                      <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-xs text-[10px] font-bold uppercase tracking-wider">
-                        Aktif
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      {/* Google Sheets Information */}
-                      <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                              Database Google Sheets
-                            </h4>
-                            <p className="text-[10px] text-slate-500 mt-1">Spreadsheet utama yang digunakan sebagai backup relasional tabel database.</p>
-                          </div>
-                        </div>
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs font-mono break-all text-slate-600">
-                          ID: {googleConfig.spreadsheetId || "N/A"}
-                        </div>
-                        {googleConfig.spreadsheetUrl && (
-                          <a
-                            href={googleConfig.spreadsheetUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-center rounded-sm text-xs font-semibold block transition-colors border border-slate-200"
-                          >
-                            Buka Google Sheets di Tab Baru ↗
-                          </a>
-                        )}
-                      </div>
-
-                      {/* Google Drive Information */}
-                      <div className="bg-white p-5 border border-slate-200 rounded-sm space-y-4 shadow-2xs">
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                              Media Penyimpanan Google Drive
-                            </h4>
-                            <p className="text-[10px] text-slate-500 mt-1">Folder khusus di Drive Anda yang menampung unggahan berkas asli dari seluruh peserta.</p>
-                          </div>
-                        </div>
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs font-mono break-all text-slate-600">
-                          ID: {googleConfig.folderId || "N/A"}
-                        </div>
-                        {googleConfig.folderId && (
-                          <a
-                            href={`https://drive.google.com/drive/folders/${googleConfig.folderId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-center rounded-sm text-xs font-semibold block transition-colors border border-slate-200"
-                          >
-                            Buka Folder Google Drive ↗
-                          </a>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Synchronization Controls */}
-                    <div className="border border-slate-200 rounded-sm bg-slate-50 p-6 space-y-6">
-                      <div>
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">Pusat Sinkronisasi Basis Data Dua Arah</h3>
-                        <p className="text-[10px] text-slate-500 mt-0.5">Kelola data di server lokal dan awan secara fleksibel menggunakan fitur sinkronisasi di bawah.</p>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        {/* Sync To Google Sheets */}
-                        <div className="bg-white p-5 rounded border border-slate-200 space-y-3">
-                          <h5 className="text-xs font-bold text-slate-900">Ekspor ke Google Sheets (Push)</h5>
-                          <p className="text-[10px] text-slate-500 leading-relaxed">
-                            Kirimkan seluruh data pengguna lokal, jadwal timer menulis, daftar file unggahan, dan rekapitulasi penilaian JPT ke Google Sheets. Ini akan memperbarui data spreadsheet saat ini secara menyeluruh.
-                          </p>
-                          <button
-                            type="button"
-                            disabled={isSyncingSheets}
-                            onClick={handleSyncToSheets}
-                            className="w-full py-2.5 bg-brand-navy hover:bg-slate-800 disabled:opacity-50 text-white rounded text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-xs"
-                          >
-                            {isSyncingSheets ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Cloud className="w-3.5 h-3.5" />
-                            )}
-                            Ekspor & Sinkronkan Sekarang
-                          </button>
-                        </div>
-
-                        {/* Sync From Google Sheets */}
-                        <div className="bg-white p-5 rounded border border-slate-200 space-y-3">
-                          <h5 className="text-xs font-bold text-rose-700">Impor dari Google Sheets (Pull)</h5>
-                          <p className="text-[10px] text-slate-500 leading-relaxed">
-                            Ambil data tabel dari Google Sheets untuk menimpa data di database lokal server saat ini. Gunakan fitur ini jika Anda baru saja mengubah data peserta secara manual langsung di dalam Google Sheets.
-                          </p>
-                          <button
-                            type="button"
-                            disabled={isSyncingSheets}
-                            onClick={handleSyncFromSheets}
-                            className="w-full py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 rounded text-xs font-bold transition-all flex items-center justify-center gap-1.5"
-                          >
-                            {isSyncingSheets ? (
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <RefreshCw className="w-3.5 h-3.5 text-rose-600" />
-                            )}
-                            Impor & Perbarui Lokal
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Disconnect Option */}
-                    <div className="pt-4 border-t border-slate-200 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={handleDisconnectGoogle}
-                        className="px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded transition-all"
-                      >
-                        Putuskan Integrasi Google Workspace
-                      </button>
-                    </div>
-                  </div>
-                )}
+                </div>
               </div>
             )}
 

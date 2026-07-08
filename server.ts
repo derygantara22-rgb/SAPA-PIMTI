@@ -1116,6 +1116,29 @@ async function startServer() {
     }
   });
 
+  // API: Get Firebase Configuration & Status
+  app.get("/api/firebase/status", (req, res) => {
+    const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(firebaseConfigPath)) {
+      try {
+        const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
+        res.json({
+          initialized: !!dbFirestore,
+          projectId: config.projectId,
+          appId: config.appId,
+          firestoreDatabaseId: config.firestoreDatabaseId || "default",
+          authDomain: config.authDomain,
+          storageBucket: config.storageBucket,
+          status: dbFirestore ? "ACTIVE" : "ERROR"
+        });
+      } catch (err) {
+        res.json({ initialized: false, status: "ERROR", message: "Failed to read Firebase config" });
+      }
+    } else {
+      res.json({ initialized: false, status: "NOT_CONFIGURED" });
+    }
+  });
+
   // Serve static files in production or hook Vite in development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
