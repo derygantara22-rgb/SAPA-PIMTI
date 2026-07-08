@@ -23,16 +23,46 @@ const DATABASE_FILE = path.join(process.cwd(), "data.json");
 // Initialize Firebase
 const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json");
 let dbFirestore: any = null;
+let firebaseConfig: any = null;
 
-if (fs.existsSync(firebaseConfigPath)) {
+// Try reading from environment variables first (ideal for Vercel/production)
+if (process.env.FIREBASE_CONFIG) {
   try {
-    const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
-    const firebaseApp = initializeApp(config);
-    dbFirestore = getFirestore(firebaseApp, config.firestoreDatabaseId);
-    console.log("[FIREBASE] Initialized successfully with Database ID:", config.firestoreDatabaseId);
+    firebaseConfig = JSON.parse(process.env.FIREBASE_CONFIG);
+    console.log("[FIREBASE] Configuration detected from FIREBASE_CONFIG env variable.");
   } catch (err) {
-    console.error("[FIREBASE] Error initializing Firebase on server:", err);
+    console.error("[FIREBASE] Failed to parse FIREBASE_CONFIG env variable:", err);
   }
+} else if (process.env.FIREBASE_PROJECT_ID || process.env.FIREBASE_API_KEY) {
+  firebaseConfig = {
+    projectId: process.env.FIREBASE_PROJECT_ID,
+    appId: process.env.FIREBASE_APP_ID,
+    firestoreDatabaseId: process.env.FIREBASE_FIRESTORE_DATABASE_ID || "default",
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN,
+    storageBucket: process.env.FIREBASE_STORAGE_BUCKET,
+    apiKey: process.env.FIREBASE_API_KEY,
+    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
+  };
+  console.log("[FIREBASE] Configuration detected from individual FIREBASE_* env variables.");
+} else if (fs.existsSync(firebaseConfigPath)) {
+  try {
+    firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
+    console.log("[FIREBASE] Configuration detected from firebase-applet-config.json file.");
+  } catch (err) {
+    console.error("[FIREBASE] Error reading firebase-applet-config.json:", err);
+  }
+}
+
+if (firebaseConfig) {
+  try {
+    const firebaseApp = initializeApp(firebaseConfig);
+    dbFirestore = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId || "default");
+    console.log("[FIREBASE] Initialized successfully with Database ID:", firebaseConfig.firestoreDatabaseId || "default");
+  } catch (err) {
+    console.error("[FIREBASE] Error initializing Firebase App:", err);
+  }
+} else {
+  console.log("[FIREBASE] No configuration found. Skipping Firebase initialization.");
 }
 
 // Structure of our JSON database
@@ -1117,22 +1147,18 @@ async function uploadFileToDrive(accessToken: string, filename: string, base64Da
 
   // API: Get Firebase Configuration & Status
   app.get("/api/firebase/status", (req, res) => {
-    const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(firebaseConfigPath)) {
-      try {
-        const config = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
-        res.json({
-          initialized: !!dbFirestore,
-          projectId: config.projectId,
-          appId: config.appId,
-          firestoreDatabaseId: config.firestoreDatabaseId || "default",
-          authDomain: config.authDomain,
-          storageBucket: config.storageBucket,
-          status: dbFirestore ? "ACTIVE" : "ERROR"
-        });
-      } catch (err) {
-        res.json({ initialized: false, status: "ERROR", message: "Failed to read Firebase config" });
-      }
+    if (firebaseConfig) {
+      res.json({
+        initialized: !!dbFirestore,
+        projectId: firebaseConfig.projectId,
+        appId: firebaseConfig.appId,
+        firestoreDatabaseId: firebaseConfig.firestoreDatabaseId || "default",
+        authDomain: firebaseConfig.authDomain,
+        storageBucket: firebaseConfig.storageBucket,
+        apiKey: firebaseConfig.apiKey ? `${firebaseConfig.apiKey.substring(0, 6)}...` : "N/A",
+        status: dbFirestore ? "ACTIVE" : "ERROR",
+        configSource: process.env.FIREBASE_CONFIG ? "FIREBASE_CONFIG_ENV" : (process.env.FIREBASE_PROJECT_ID ? "INDIVIDUAL_ENV" : "FILE_JSON")
+      });
     } else {
       res.json({ initialized: false, status: "NOT_CONFIGURED" });
     }
